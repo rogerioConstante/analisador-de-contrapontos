@@ -4069,25 +4069,25 @@ MuseScore {
               id: cxCond
               checked: true
               text: qsTr("Condução Vozes")
-              onClicked: { checked = !checked; atualizarConfigPluginDoComponente(this, "cxCond") }
+              onClicked: { checked = !checked; aplicarFiltroResultado() }
             }
             CheckBox {
               id: cxDiss
               checked: true
               text: qsTr("Dissonância")
-              onClicked: { checked = !checked; atualizarConfigPluginDoComponente(this, "cxDiss") }
+              onClicked: { checked = !checked; aplicarFiltroResultado() }
             }
             CheckBox {
               id: cxMelo
               checked: true
               text: qsTr("Melodia")
-              onClicked: { checked = !checked; atualizarConfigPluginDoComponente(this, "cxMelo") }
+              onClicked: { checked = !checked; aplicarFiltroResultado() }
             }
             CheckBox {
               id: cxOutr
               checked: true
               text: qsTr("Outros")
-              onClicked: { checked = !checked; atualizarConfigPluginDoComponente(this, "cxOutr") }
+              onClicked: { checked = !checked; aplicarFiltroResultado() }
             }
           }
         }
@@ -7084,18 +7084,33 @@ MuseScore {
             msgErros.text = "Erro! \n voz do Cantus Firmus não detectado! \n Por favor, insira um valor válido.";
                         msgErros.visible=true; finaliza = true; return; };
   }
+  // Diz se uma mensagem de resultado passa pelos filtros da janela (Condução Vozes / Dissonância / Melodia / Outros)
+  function passaFiltroResultado(t) {
+    if (typeof t !== "string") { return false; };
+    var contem = function(lista) {
+      for (var k = 0; k < lista.length; k++) { if (t.indexOf(lista[k]) !== -1) { return true; }; };
+      return false;
+    };
+    if (cxCond.checked && contem(["paralela", "oculta", "consecutivas", "intermitente", "movimentos cont.",
+                                  "movimentos similares", "uníssono", "cruzamento", "falsa"])) { return true; };
+    if (cxDiss.checked && contem(["dissonância"])) { return true; };
+    if (cxMelo.checked && contem(["penúltima nota", "não conduz", "Âmbito", "privilegia graus conj.",
+                                  "intervalo melódico", "trítono", "dissonância composta", "movimentos na mesma",
+                                  "repetição de notas", "repetição de padrão", "arpejo", "ponto focal", "alteração",
+                                  "neutralização", "Nota final", "Nota inicial", "2 saltos", "salto"])) { return true; };
+    if (cxOutr.checked && contem(["intervalo", "alcança", "cadência", "cons. imperfeita", "distância",
+                                  "não pertence", "fundamental"])) { return true; };
+    return false;
+  }
+  // Chamada ao marcar/desmarcar um filtro: refaz a paginação só com os itens visíveis e volta à 1ª página
+  function aplicarFiltroResultado() {
+    if (!temAnalise || !msgResult.visible) { return; };
+    pag = 0;
+    apresentaResultado(0);
+  }
   function apresentaResultado(p) { //debugLog(" ======== Apresenta Resultado () =============");
+    const ITENS_POR_PAG = 20;
     mensagem = [];
-    var total = resultado.length - 1;
-    var linhas = 0;
-    const totalPagVer = Math.floor(total/20);
-    pag = pag + p;
-    if (pag < 0) { pag = 0 } else
-    if (pag > totalPagVer) { pag = totalPagVer; };
-    const itemAtual = pag * 20;
-    let itemFinal = itemAtual + 20;
-    if (itemFinal > total) { itemFinal = total; };
-    //debugLog(resultado.length);
     // 1. Limpa qualquer resultado de análises anteriores
     for (var i = resultadosArea.children.length - 1; i >= 0; i--) {
       resultadosArea.children[i].destroy();
@@ -7106,68 +7121,45 @@ MuseScore {
       if (msgSucesso) {
         msgSucesso.y = 95; // Mesma posição vertical inicial da lista
         msgSucesso.text = "Nenhuma inconsistência encontrada.";
-        // Opcional: você pode mudar a cor ou omitir o value se o componente permitir
       }
       // 3. Mostra a janela de resultados normalmente
       msgResult.height = 547;
       msgResult.visible = true;
-
       // 4. Interrompe o resto da função
       return;
-    } else {
-      for (var i=itemAtual;i<itemFinal;i++) {
-        //debugLog(">>" + resultado[i+1][0]);
-        if ((cxCond.checked &&
-            (resultado[i+1][0].indexOf("paralela") !== -1 ||
-            resultado[i+1][0].indexOf("oculta") !== -1 ||
-            resultado[i+1][0].indexOf("consecutivas") !== -1 ||
-            resultado[i+1][0].indexOf("intermitente") !== -1 ||
-            resultado[i+1][0].indexOf("movimentos cont.") !== -1 ||
-            resultado[i+1][0].indexOf("movimentos similares") !== -1 ||
-            resultado[i+1][0].indexOf("uníssono") !== -1 ||
-            resultado[i+1][0].indexOf("cruzamento") !== -1 ||
-            resultado[i+1][0].indexOf("falsa") !== -1)) ||
-            (cxDiss.checked && resultado[i+1][0].indexOf("dissonância") !== -1) ||
-            (cxMelo.checked &&
-            (resultado[i+1][0].indexOf("penúltima nota") !== -1 ||
-              resultado[i+1][0].indexOf("não conduz") !== -1 ||
-              resultado[i+1][0].indexOf("Âmbito") !== -1 ||
-              resultado[i+1][0].indexOf("privilegia graus conj.") !== -1 ||
-              resultado[i+1][0].indexOf("intervalo melódico") !== -1 ||
-              resultado[i+1][0].indexOf("trítono") !== -1 ||
-              resultado[i+1][0].indexOf("dissonância composta") !== -1 ||
-              resultado[i+1][0].indexOf("movimentos na mesma") !== -1 ||
-              resultado[i+1][0].indexOf("repetição de notas") !== -1 ||
-              resultado[i+1][0].indexOf("repetição de padrão") !== -1 ||
-              resultado[i+1][0].indexOf("arpejo") !== -1 ||
-              resultado[i+1][0].indexOf("ponto focal") !== -1 ||
-              resultado[i+1][0].indexOf("alteração") !== -1 ||
-              resultado[i+1][0].indexOf("neutralização") !== -1 ||
-              resultado[i+1][0].indexOf("Nota final") !== -1 ||
-              resultado[i+1][0].indexOf("Nota inicial") !== -1 ||
-              resultado[i+1][0].indexOf("2 saltos") !== -1 ||
-              resultado[i+1][0].indexOf("salto") !== -1)) ||
-              (cxOutr.checked &&
-              (resultado[i+1][0].indexOf("intervalo") !== -1 ||
-              resultado[i+1][0].indexOf("alcança") !== -1 ||
-              resultado[i+1][0].indexOf("cadência") !== -1 ||
-              resultado[i+1][0].indexOf("cons. imperfeita") !== -1 ||
-              resultado[i+1][0].indexOf("distância") !== -1 ||
-              resultado[i+1][0].indexOf("não pertence") !== -1 ||
-              resultado[i+1][0].indexOf("fundamental") !== -1))){
-                mensagem[i] = componenteResultado.createObject(resultadosArea);
-                if (mensagem[i]) {
-                  mensagem[i].y = 95 + linhas * 22;
-                  mensagem[i].text = resultado[i+1][0];
-                  mensagem[i].value = i+1;
-                  linhas++;
-                }
-              };
-      };
-      msgResult.height = 547;
-      msgResult.visible = true;
-      if (msgErros.estado) { msgErros.visible = true; };
+    }
+    // A paginação é feita sobre os itens que passam pelo filtro (a numeração original de cada item é mantida)
+    var visiveis = [];
+    for (var k = 1; k < resultado.length; k++) {
+      if (resultado[k] && passaFiltroResultado(resultado[k][0])) { visiveis.push(k); };
     };
+    const totalPag = Math.max(1, Math.ceil(visiveis.length / ITENS_POR_PAG));
+    pag = pag + p;
+    if (pag < 0) { pag = 0 } else
+    if (pag > totalPag - 1) { pag = totalPag - 1; };
+    if (visiveis.length === 0) {
+      var msgVazia = componenteResultado.createObject(resultadosArea);
+      if (msgVazia) {
+        msgVazia.y = 95;
+        msgVazia.text = "Nenhum item nos tipos selecionados.";
+      }
+    } else {
+      const itemAtual = pag * ITENS_POR_PAG;
+      const itemFinal = Math.min(itemAtual + ITENS_POR_PAG, visiveis.length);
+      for (var j = itemAtual; j < itemFinal; j++) {
+        var n = visiveis[j]; // índice em 'resultado' (= número do item)
+        mensagem[n-1] = componenteResultado.createObject(resultadosArea);
+        if (mensagem[n-1]) {
+          mensagem[n-1].y = 95 + (j - itemAtual) * 22;
+          mensagem[n-1].text = resultado[n][0];
+          mensagem[n-1].value = n;
+          if (n === itemSelecionado) { mensagem[n-1].color = corBotaoSelecionado; }; // mantém o destaque
+        }
+      };
+    };
+    msgResult.height = 547;
+    msgResult.visible = true;
+    if (msgErros.estado) { msgErros.visible = true; };
   }
   function fechaMsgErros(){
     msgErros.text = "";
