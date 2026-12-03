@@ -4,6 +4,15 @@ Todas as versões estão disponíveis como *tags* no GitHub (aba **Tags**, ou em
 `https://github.com/rogerioConstante/analisador-de-contrapontos/tree/<tag>`).
 Tags com sufixo `-ms2` são da linha para MuseScore 2; `v0.3-ms3` é a primeira para MuseScore 3.
 
+## Após a v0.5.3 (ainda sem tag)
+
+- **Filtros da janela de resultados** (Condução Vozes, Dissonância, Melodia,
+  Outros) atualizam a listagem na hora e voltam à 1ª página; a paginação
+  (20 por página) conta só os itens filtrados, mantendo a numeração original.
+- Mensagem "Nenhum item nos tipos selecionados." quando o filtro esvazia a lista.
+- Corrige página extra vazia quando o total era múltiplo de 20 e remove avisos
+  de componentes não mapeados no log.
+
 ## v0.5.3 — 2026-11-19
 
 *Correções de análise e da interface*
