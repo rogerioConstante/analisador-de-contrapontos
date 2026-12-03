@@ -4183,6 +4183,12 @@ MuseScore {
   property var verificados: 0;
   property var acordeGrau: [];
   property var vozCF: null;
+  property var cfTrilhaDetectada: null; // trilha do texto "CF" encontrado na partitura (null = usar a escolha manual)
+  // tonalidade em uso pela análise (vem do texto da partitura ou, na falta dele, das caixas da interface)
+  property string tomTonica: "Dó";
+  property string tomAcid: "";
+  property string tomModo: "Maior";
+  property int tomModoValor: 1;
   property bool priEsp: false;
   property bool secEsp: false;
   property bool terEsp: false;
@@ -6581,10 +6587,10 @@ MuseScore {
   }
   function verificaGrauMelodico(tonal,i) {
     if (vozesT[i]) { texto2tonica(vozesT[i].tom); } else { texto2tonica(vozes[i].tom); }
-    var tom = tonicaTPC(btTonica.currentText, btAcid.currentText);
+    var tom = tonicaTPC(tomTonica, tomAcid);
     //debugLog("tom: " + tom)
     var x = tonal - tom;
-    var modo = btModo.currentText;
+    var modo = tomModo;
     //debugLog(`grau melódico: ${tonal} ${i} ${tom} ${x} ${modo}`)
 
     switch(modo) {
@@ -6753,8 +6759,14 @@ MuseScore {
               else if (x == 0) return(0); // sem direção
               else return(-1); // descendente
   }
+  function normalizaAcidente(acidente) { // aceita "#", "♯", "b", "♭" ou vazio
+    var a = (acidente || "").toString().trim();
+    if (a == "♯") { return "#"; };
+    if (a == "♭") { return "b"; };
+    return a;
+  }
   function tonicaTPC(nome,acidente) {
-    var tonica = nome.trim() + acidente.trim()
+    var tonica = nome.trim() + normalizaAcidente(acidente)
       //debugLog(`${tonica} = ${nome} + ${acidente}`)
     switch (tonica) {
       case "Dó": return 14; break;
@@ -6791,6 +6803,7 @@ MuseScore {
       case "Lá": a = 9; break;
       case "Si": a = 11;
     };
+    acidente = normalizaAcidente(acidente);
     if (acidente == "#") { b = 1; } else
       if (acidente == "b") { b = -1; } else { b = 0; };
 
@@ -6901,44 +6914,95 @@ MuseScore {
     };
     return false;
   }
+  // Define a tonalidade em uso pela análise. 'texto' é o objeto gerado por lerTonalidade() a partir de um
+  // texto da partitura; sem ele, vale a escolha feita nas caixas da interface.
   function texto2tonica(texto){
-    //debugLog("texto2tonica texto:" + texto)
-    if (!texto) { return; };
-    texto = texto.split(" ");
-    if (texto[0].substr(-1, 1) == "#") {
-      texto[0] = texto[0].substr(0, texto[0].length-1); btAcid.currentValue = 2; btAcid.currentText = "#"; } else
-      if (texto[0].substr(-1, 1) == "B") {
-        texto[0] = texto[0].substr(0, texto[0].length-1); btAcid.currentValue = 3; btAcid.currentText = "b"; }
-        else { btAcid.currentValue = 1; btAcid.currentText = ""; };
-    var texto0 = texto[0].toUpperCase();
-    switch (texto0) {
-      case "DÓ": btTonica.currentValue = 1; btTonica.currentText = "Dó"; break;
-      case "RÉ": btTonica.currentValue = 2; btTonica.currentText = "Ré"; break;
-      case "MI": btTonica.currentValue = 3; btTonica.currentText = "Mi"; break;
-      case "FÁ": btTonica.currentValue = 4; btTonica.currentText = "Fá"; break;
-      case "SOL": btTonica.currentValue = 5; btTonica.currentText = "Sol"; break;
-      case "LÁ": btTonica.currentValue = 6; btTonica.currentText = "Lá"; break;
-      case "SI": btTonica.currentValue = 7; btTonica.currentText = "Si"; break;
+    if (texto && texto.tonica) {
+      tomTonica = texto.tonica; tomAcid = texto.acidente; tomModo = texto.modo; tomModoValor = texto.modoValor;
+    } else {
+      tomTonica = btTonica.currentText;
+      tomAcid = normalizaAcidente(btAcid.currentText);
+      tomModo = btModo.currentText;
+      tomModoValor = btModo.currentIndex + 1;
     };
-    var texto1 = texto[1].toUpperCase(); //debugLog("texto1", texto1);
-    switch (texto1) {
-      case "MAIOR": btModo.currentValue = 1; btModo.currentText = "Maior"; break;
-      case "MENOR": btModo.currentValue = 2; btModo.currentText = "Menor"; break;
-      case "JÔNICO": btModo.currentValue = 3; btModo.currentText = "Jônico"; break;
-      case "DÓRICO": btModo.currentValue = 4; btModo.currentText = "Dórico"; break;
-      case "FRÍGIO": btModo.currentValue = 5; btModo.currentText = "Frígio"; break;
-      case "LÍDIO": btModo.currentValue = 6; btModo.currentText = "Lídio"; break;
-      case "MIXOLÍDIO": btModo.currentValue = 7; btModo.currentText = "Mixolídio"; break;
-      case "EÓLIO": btModo.currentValue = 8; btModo.currentText = "Eólio"; break;
-      case "LÓCRIO": btModo.currentValue = 9; btModo.currentText = "Lócrio"; break;
+  }
+  // Remove formatação do MuseScore (<b>, <font ...>, <sym>...</sym>, entidades) e acentos de um texto.
+  function limpaTexto(texto, manterAcentos) {
+    var t = (texto || "").toString();
+    t = t.replace(/<sym>\s*accidentalSharp\s*<\/sym>/gi, "#").replace(/<sym>\s*accidentalFlat\s*<\/sym>/gi, "b");
+    t = t.replace(/<[^>]*>/g, " ");
+    t = t.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+    t = t.replace(/ /g, " ");
+    if (!manterAcentos) {
+      var de = "áàâãäÁÀÂÃÄéèêëÉÈÊËíìîïÍÌÎÏóòôõöÓÒÔÕÖúùûüÚÙÛÜçÇ";
+      var pa = "aaaaaAAAAAeeeeEEEEiiiiIIIIoooooOOOOOuuuuUUUUcC";
+      var r = "";
+      for (var k = 0; k < t.length; k++) { var p = de.indexOf(t[k]); r += (p >= 0) ? pa[p] : t[k]; };
+      t = r;
     };
+    return t.replace(/\s+/g, " ").trim();
+  }
+  // Interpreta um texto de tonalidade/modo. Aceita, entre outros: "Ré menor", "Fá# maior", "Sib dórico",
+  // "Ré m", "Dó M", "Rém", "Mi bemol maior", "Fá sustenido menor", "Tonalidade: Sol maior", "Ré (dórico)",
+  // "Dórico em Ré", "Modo dórico de Ré", "Lá menor harmônica", "D minor", "Bb major", "F# dorian", "Dm".
+  // Retorna { tonica, acidente, modo, modoValor } ou null (texto que não é de tonalidade é ignorado).
+  function lerTonalidade(textoOriginal) {
+    var t = limpaTexto(textoOriginal, false);
+    if (t.length < 2) { return null; };
+    t = t.replace(/[(),;:]/g, " ").replace(/\.$/, "").replace(/\s+/g, " ").trim();
+    t = t.replace(/^(tonalidade|tom|modo|key|tonality|mode)( (de|em|of|in))? /i, "");
+    var tonicas = "(do|re|mi|fa|sol|la|si|[a-g])";
+    var acidentes = "(#|♯|b|♭|sustenido|bemol|sharp|flat)?";
+    var modosPalavra = "(maior|major|maj|menor|minor|min|jonico|ionio|ionian|dorico|dorian|frigio|phrygian|lidio|lydian|mixolidio|mixolydian|eolio|eolico|aeolian|locrio|locrian)";
+    var m, tonica, acid, modo;
+    // tônica + acidente + modo  (ex.: "Ré menor", "Sib dórico", "Ré m", "Rém", "F# dorian")
+    m = new RegExp("^" + tonicas + " ?" + acidentes + " ?-? ?(?:(?:modo|mode) )?(" + modosPalavra.slice(1, -1) + "|m)(?: (?:harmonica|melodica|natural))?$", "i").exec(t);
+    if (m) { tonica = m[1]; acid = m[2]; modo = m[3]; }
+    else { // modo + tônica  (ex.: "Dórico em Ré", "Modo dórico de Ré")
+      m = new RegExp("^(?:(?:modo|mode) )?" + modosPalavra + " (?:(?:de|em|on|in) )?" + tonicas + " ?" + acidentes + "$", "i").exec(t);
+      if (m) { modo = m[1]; tonica = m[2]; acid = m[3]; };
+    };
+    if (!m) { return null; };
+    // uma letra só (inglês) precisa ser maiúscula, para não confundir com palavras soltas
+    if (tonica.length == 1 && tonica != tonica.toUpperCase()) { return null; };
+    var nomes = { "do": "Dó", "re": "Ré", "mi": "Mi", "fa": "Fá", "sol": "Sol", "la": "Lá", "si": "Si",
+                  "c": "Dó", "d": "Ré", "e": "Mi", "f": "Fá", "g": "Sol", "a": "Lá", "b": "Si" };
+    var res = { tonica: nomes[tonica.toLowerCase()], acidente: "", modo: "", modoValor: 0 };
+    var a = (acid || "").toLowerCase();
+    if (a == "#" || a == "♯" || a == "sustenido" || a == "sharp") { res.acidente = "#"; } else
+    if (a == "b" || a == "♭" || a == "bemol" || a == "flat") { res.acidente = "b"; };
+    if (modo == "M") { modo = "maior"; } else if (modo == "m") { modo = "menor"; };
+    var modos = { "maior": 1, "major": 1, "maj": 1, "menor": 2, "minor": 2, "min": 2,
+                  "jonico": 3, "ionio": 3, "ionian": 3, "dorico": 4, "dorian": 4, "frigio": 5, "phrygian": 5,
+                  "lidio": 6, "lydian": 6, "mixolidio": 7, "mixolydian": 7, "eolio": 8, "eolico": 8, "aeolian": 8,
+                  "locrio": 9, "locrian": 9 };
+    var nomesModo = ["", "Maior", "Menor", "Jônico", "Dórico", "Frígio", "Lídio", "Mixolídio", "Eólio", "Lócrio"];
+    res.modoValor = modos[modo.toLowerCase()];
+    if (!res.modoValor || !res.tonica) { return null; };
+    res.modo = nomesModo[res.modoValor];
+    return res;
+  }
+  // Diz se um texto indica o cantus firmus ("CF", "C.F.", "c. f.", "Cantus", "Cantus firmus"...)
+  function ehTextoCF(texto) {
+    var t = limpaTexto(texto, false).toUpperCase().replace(/[\s.:()\-]/g, "");
+    return (t == "CF" || t == "CANTUS" || t == "CANTUSFIRMUS" || t.indexOf("CANTUSFIRMUS") == 0);
+  }
+  function ehTexto(anotacao) {
+    return anotacao.type == Element.STAFF_TEXT || anotacao.type == Element.SYSTEM_TEXT;
+  }
+  // Mostra nas caixas da interface a tonalidade detectada no texto da partitura (sem quebrar a escolha manual)
+  function mostraTomNasCaixas(t) {
+    if (!t || !t.tonica) { return; };
+    var idxT = btTonica.indexOfText(t.tonica); if (idxT >= 0) { btTonica.currentIndex = idxT; };
+    btAcid.currentIndex = (t.acidente == "#") ? 1 : ((t.acidente == "b") ? 2 : 0);
+    btModo.currentIndex = t.modoValor - 1;
   }
   function cifra2notas(cifra,x) { // analisa uma 'cifra' e retorna a estrutura intervalar do acorde (em intervalos tonais)
     if (!cifra) { //debugLog("Erro(cifra2notas)! não contém cifra!!");
                   return; };
     var notas = [];
     texto2tonica(vozes[x].tom);
-    var modo = btModo.currentText;
+    var modo = tomModo;
     var f; // fundamental
     var m; // variável para designar aumentado ou diminuto
     var d; // variavel para dissonancia
@@ -7076,7 +7140,24 @@ MuseScore {
     };
     return notas;
   }
+  // A 1ª tonalidade escrita na partitura vale mais que a escolha manual: é mostrada nas caixas e usada no início.
+  function aplicaTomInicial() {
+    var primeiro = null;
+    for (var k = 0; k < vozes.length; k++) { if (vozes[k] && vozes[k].tom) { primeiro = vozes[k].tom; break; }; };
+    mostraTomNasCaixas(primeiro);
+    texto2tonica(primeiro);
+  }
+  // Converte a trilha do texto "CF" na posição da voz entre as vozes carregadas.
+  function vozDaTrilha(trilhaCF) {
+    if (trilhaCF === null || !vozes[0]) { return -1; };
+    var tr = vozes[0].trilha;
+    for (var v = 0; v < tr.length; v++) { if (tr[v] == trilhaCF) { return v; }; };
+    for (var v = 0; v < tr.length; v++) { if (Math.floor(tr[v] / 4) == Math.floor(trilhaCF / 4)) { return v; }; };
+    return -1;
+  }
   function vCantusFirmus() {
+    var vozTexto = vozDaTrilha(cfTrilhaDetectada); // texto "CF" na partitura vale mais que a escolha manual
+    if (vozTexto >= 0 && vozTexto < vozCantusFirmus.model.length) { vozCantusFirmus.currentIndex = vozTexto; };
     if (vozes[1].nota.length == 1) { vozCF = 0; }
     else { vozCF = parseInt(vozCantusFirmus.currentText) - 1; };
 
@@ -7188,6 +7269,7 @@ MuseScore {
   carregarNotas();
   //debugLog(" - carregou notas ---------");
   if (finaliza) { return; };
+  aplicaTomInicial();
   vCantusFirmus();
   analisaMelodia(); // função para analisar uma só voz da textura
   analisaTodas(); // função para analisar todas as vozes da textura
@@ -7218,7 +7300,7 @@ MuseScore {
   if (repPad.checked) { repetePadrão(); };
   if (arpMel.checked) { melodiaArpejo(); };
   if (melPFs.checked || melPFi.checked) { melodiaPF(); };
-  if (btModo.currentText != "Maior" && (neutA.checked || neutN.checked)) { neutralterações(); };
+  if (tomModo != "Maior" && (neutA.checked || neutN.checked)) { neutralterações(); };
   if (melodia && (tonic.checked || tonicF.checked)) { notaIniFin(); };
   if (doisSaltM.checked) { doisSaltosMdireção(); };
   if (doisSaltC.checked) { doisSaltosMContra(); };
@@ -7289,21 +7371,25 @@ MuseScore {
         }
       cursor.rewind(1);
     };
-    // procura voz do cantus firmus
-    if (cursor.segment) { cursor.rewind(1); } else { cursor.rewind(0); };
-    var cantus;
-    for (var cf = 0; cf < cursor.segment.annotations.length; cf++) {
-      //debugLog(`cf = ${cf}  -  tipo de anotação = ${cursor.segment.annotations[cf].type} = ${cursor.segment.annotations[cf].text}`)
-      if (cursor.segment.annotations[cf].type == 52) { //debugLog("Anotações: " + cursor.segment.annotations[cf].text);
-          cantus = cursor.segment.annotations[cf].text.toUpperCase();
-          if (cantus == "CF" || cantus == "C.F." ||
-              cantus == "CANTUS FIRMUS" || cantus == "CANTUS") {
-              if (cursor.segment.annotations[cf].track == 0) { //debugLog("CF está no track 0");
-                vozCantusFirmus.currentText = 1;
-              } else { //debugLog("CF não está no track 0");
-                vozCantusFirmus.currentText = (cursor.segment.annotations[cf].track/4)+1;
-              };
-          }; //debugLog("track: " + cursor.segment.annotations[cf].track + " " + vozCantusFirmus.currentText);
+    // procura o texto do cantus firmus (1º encontrado nas pautas analisadas) e a última tonalidade
+    // escrita antes do início da seleção, percorrendo a partitura desde o começo
+    cfTrilhaDetectada = null;
+    var tomAntes = undefined;
+    var cursorTextos = curScore.newCursor();
+    cursorTextos.rewind(0);
+    for (var sg = cursorTextos.segment; sg; sg = sg.next) {
+      if (!processaTudo && sg.tick >= posFinal && cfTrilhaDetectada !== null) { break; };
+      var anots = sg.annotations;
+      if (!anots) { continue; };
+      for (var cf = 0; cf < anots.length; cf++) {
+        if (!ehTexto(anots[cf])) { continue; };
+        if (cfTrilhaDetectada === null && ehTextoCF(anots[cf].text)) {
+          var tr = anots[cf].track;
+          if (tr >= pautaInicial * 4 && tr < pautaFinal * 4) { cfTrilhaDetectada = tr; };
+        } else if (!processaTudo && sg.tick < posInicial) {
+          var tAnt = lerTonalidade(anots[cf].text);
+          if (tAnt) { tomAntes = tAnt; };
+        };
       };
     };
 
@@ -7346,33 +7432,15 @@ MuseScore {
           var tempo = ((segmento.tick - tickComp[compasso]) / (1920 / denominador)) + 1;
           var voz = 0;
           var cifras, tom;
+          if (tom === undefined) { tom = tomAntes; };
           for (var cif = 0; cif < segmento.annotations.length; cif++) {
             //debugLog(`Anotação ${cif}: tipo ${segmento.annotations[cif].type}, subStyle ${segmento.annotations[cif].subStyle}, texto ${segmento.annotations[cif].text}`);
               if (segmento.annotations[cif].subStyle == 34 &&
-                  segmento.annotations[cif].type == 64) {
-                //debugLog("compasso", compasso, ":", segmento.annotations[cif]);
+                  segmento.annotations[cif].type == Element.HARMONY) {
                 cifras = segmento.annotations[cif].text;
-                //debugLog("cif", cif, cifras);
-            } else if (segmento.annotations[cif].type == 52 &&
-                        segmento.annotations[cif].text.length > 4) {
-                var textoTom = segmento.annotations[cif].text;
-                textoTom = textoTom.toUpperCase();
-                textoTom = textoTom.replace(/DO/g, "DÓ");
-                textoTom = textoTom.replace("RE", "RÉ");
-                textoTom = textoTom.replace("MÍ", "MI");
-                textoTom = textoTom.replace("FA", "FÁ");
-                textoTom = textoTom.replace("SÓL", "SOL");
-                textoTom = textoTom.replace("LA", "LÁ");
-                textoTom = textoTom.replace("SÍ", "SI");
-                textoTom = textoTom.replace("JO", "JÔ");
-                textoTom = textoTom.replace("FRI", "FRÍ");
-                textoTom = textoTom.replace("LID", "LÍD");
-                textoTom = textoTom.replace("EO", "EÓ");
-                textoTom = textoTom.replace("LO", "LÓ");
-                if ( textoTom.substr(0, 2) == "DÓ" || textoTom.substr(0, 2) == "RÉ" ||
-                    textoTom.substr(0, 2) == "MI" || textoTom.substr(0, 2) == "FÁ" ||
-                    textoTom.substr(0, 2) == "SO" || textoTom.substr(0, 2) == "LÁ" ||
-                    textoTom.substr(0, 2) == "SI") { tom = textoTom; /*debugLog(`${segmento.tick} tom ${tom}`)*/ };
+            } else if (ehTexto(segmento.annotations[cif])) {
+                var tomLido = lerTonalidade(segmento.annotations[cif].text);
+                if (tomLido) { tom = tomLido; };
             };
           };
 
@@ -7565,7 +7633,7 @@ MuseScore {
       var x = vozes.length - 1;
       var g1 = parseInt(verificaGrauMelodico(vozes[x-1].tonal[voz], x-1));
       //debugLog("g1:" + g1 + "\nbtModo.currentValue:" + btModo.currentValue)
-      if (parseInt(btModo.currentValue) < 3) {
+      if (tomModoValor < 3) {
         if (g1 != 5 && g1 != 7 && g1 != 2 && g1 != 4) {
             verificados++;
             criaResultado(verificados, x-1, voz, voz, "penúltima nota não pertence ao V ou viiº", 1, 1);
@@ -7608,7 +7676,8 @@ MuseScore {
     if (vozes.length<2) { msgErros.text += "Não possui a quantidade mínima de acordes para a verificação de privilegiar grau conjunto!\n";
                           msgErros.estado = true; return; };
 
-  var tom = tonicaTPC(btTonica.currentText, btAcid.currentText);
+  texto2tonica(vozes[0].tom);
+  var tom = tonicaTPC(tomTonica, tomAcid);
   var vozInicial = 0, vozFinal = vozes[1].tonal.length-1;
   for (var voz = vozInicial; voz <= vozFinal; voz++) {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
@@ -8150,28 +8219,28 @@ MuseScore {
 
     for (var x=0;x<novaVoz.length-1;x++) { // verifica o grau e se possuem alterações
       var alt1 = verificaGrauMelodico(novaVoz[x].tonal, novaVoz[x].pos);
-      var tom1 = tonicaTPC(btTonica.currentText, btAcid.currentText);
+      var tom1 = tonicaTPC(tomTonica, tomAcid);
       var nota1 = novaVoz[x].tonal-tom1;
       alt1 = alt1.toString();
       var alt2 = verificaGrauMelodico(novaVoz[x+1].tonal, novaVoz[x+1].pos);
-      var tom2 = tonicaTPC(btTonica.currentText, btAcid.currentText);
+      var tom2 = tonicaTPC(tomTonica, tomAcid);
       var nota2 = novaVoz[x+1].tonal-tom2;
       alt2 = alt2.toString();
       if (x < novaVoz.length-2) {
         var alt3 = verificaGrauMelodico(novaVoz[x+2].tonal, novaVoz[x+2].pos);
-        var tom3 = tonicaTPC(btTonica.currentText, btAcid.currentText);
+        var tom3 = tonicaTPC(tomTonica, tomAcid);
         var nota3 = novaVoz[x+2].tonal-tom3;
         alt3 = alt3.toString();
       };
       if (x < novaVoz.length-3) {
         var alt4 = verificaGrauMelodico(novaVoz[x+3].tonal, novaVoz[x+3].pos);
-        var tom4 = tonicaTPC(btTonica.currentText, btAcid.currentText);
+        var tom4 = tonicaTPC(tomTonica, tomAcid);
         var nota4 = novaVoz[x+3].tonal-tom4;
         alt4 = alt4.toString();
       };
       if (x < novaVoz.length-4) {
         var alt5 = verificaGrauMelodico(novaVoz[x+4].tonal, novaVoz[x+4].pos);
-        var tom5 = tonicaTPC(btTonica.currentText, btAcid.currentText);
+        var tom5 = tonicaTPC(tomTonica, tomAcid);
         var nota5 = novaVoz[x+4].tonal-tom5;
         alt5 = alt5.toString();
       };
@@ -8845,9 +8914,9 @@ MuseScore {
   if (vozes.length<3) { msgErros.text += "Não possui a quantidade mínima de acordes para a verificação de intervalo inicial e final!\n";
                         msgErros.estado=true; return; };
   texto2tonica(vozes[0].tom);
-  var tonica1 = tonicaPC(btTonica.currentText, btAcid.currentText);
+  var tonica1 = tonicaPC(tomTonica, tomAcid);
   texto2tonica(vozes[vozes.length-1].tom);
-  var tonica2 = tonicaPC(btTonica.currentText, btAcid.currentText);
+  var tonica2 = tonicaPC(tomTonica, tomAcid);
   var qtdVozes = vozes[0].nota.length;
   var notaInferior1 = vozes[0].nota[qtdVozes-1];
   var notaInferior2 = vozes[vozes.length-1].nota[qtdVozes-1];
@@ -8893,10 +8962,11 @@ MuseScore {
   }
   function sensivelCadencia(){
 
-    if (btModo.currentText == "Frígio") { return; };
+    texto2tonica(vozes[vozes.length-1].tom); // tonalidade da cadência final
+    if (tomModo == "Frígio") { return; };
     if (vozes.length<3) { msgErros.text += "Não possui a quantidade mínima de acordes para a verificação de sensível na cadência final!\n";
                           msgErros.estado=true; return; };
-    var tom = tonicaTPC(btTonica.currentText, btAcid.currentText);
+    var tom = tonicaTPC(tomTonica, tomAcid);
     var achou = false;
     var c = (vozes[vozes.length-1].compasso) - 1; // penúltimo compasso
     for (var voz=0;voz<vozes[1].nota.length;voz++) { // percorre vozes
@@ -8981,7 +9051,7 @@ MuseScore {
       if (!vozes[x].cifras && semCifra.indexOf(vozes[x].compasso) == -1) { semCifra.push(vozes[x].compasso); };
       //debugLog(x, vozes[x].tom);
       texto2tonica(vozes[x].tom);
-      var tom = tonicaTPC(btTonica.currentText, btAcid.currentText);
+      var tom = tonicaTPC(tomTonica, tomAcid);
       //debugLog("=========== " + tom);
       for (var voz = 0; voz < vozes[1].tonal.length; voz++) {
         //debugLog("= = = = = = ", x, vozes.length);
@@ -9057,7 +9127,7 @@ MuseScore {
           if (!acorde) { //debugLog(jAnterior,") var acorde = indefinido!!");
                         continue; };
           texto2tonica(vozes[jAnterior].tom);
-          tom = tonicaTPC(btTonica.currentText, btAcid.currentText);
+          tom = tonicaTPC(tomTonica, tomAcid);
           //debugLog("acorde:", acorde);
           var fund = acorde[0] + tom;
           //debugLog(j,") conjunto de notas", conjNotas, " == Fund:", fund);

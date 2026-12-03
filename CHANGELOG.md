@@ -12,6 +12,24 @@ Tags com sufixo `-ms2` são da linha para MuseScore 2; `v0.3-ms3` é a primeira 
 - Mensagem "Nenhum item nos tipos selecionados." quando o filtro esvazia a lista.
 - Corrige página extra vazia quando o total era múltiplo de 20 e remove avisos
   de componentes não mapeados no log.
+- **Leitura de tonalidade, modo e voz do CF a partir dos textos da partitura:**
+  - a escolha manual nas caixas Tônica, Acidente, Modo e Voz do CF volta a
+    funcionar depois que um texto é lido (no MuseScore 4.6 a gravação direta
+    do texto das caixas desligava a escolha); o texto da partitura continua
+    valendo mais que a escolha manual e é mostrado nas caixas;
+  - ♯ e ♭ escolhidos à mão passam a ser reconhecidos (antes a tônica ficava
+    indefinida);
+  - novos formatos aceitos: "Ré m", "Dó M", "Rém", "Mi bemol maior",
+    "Fá sustenido menor", "Tonalidade: Sol maior", "Ré (dórico)",
+    "Dórico em Ré", "Lá menor harmônica", "D minor", "Bb major", "Dm",
+    textos com negrito/itálico, ♯/♭ digitados, espaços extras e texto de sistema;
+  - textos que não são de tonalidade (ex.: "Simile") não interrompem mais a análise;
+  - a tonalidade escrita antes do início da seleção passa a valer para a seleção;
+  - o texto "CF" é procurado em toda a partitura e a voz é identificada pela
+    trilha onde ele está (funciona com seleção que não começa na 1ª pauta e com
+    mais de uma voz por pauta);
+  - tipos de elemento identificados por nome (`Element.STAFF_TEXT`,
+    `Element.SYSTEM_TEXT`, `Element.HARMONY`) em vez de números fixos.
 
 ## v0.5.3 — 2026-11-19
 
