@@ -3085,6 +3085,25 @@ MuseScore {
       onClicked: { verAnalise(); }
       padding: 5
     }
+    Button {
+      id: btLog
+      width: 60
+      x: painelInferior.width/2+225; y: painelInferior.height/2-12
+      background: Rectangle {
+        radius: 2
+        color: corBotaoAcaoSecundario
+      }
+      text: qsTranslate("PrefsDialogBase", "Log")
+      onClicked: { abreLog(); }
+      padding: 5
+    }
+    CheckBox {
+      id: cxDebug
+      x: painelInferior.width/2-235; y: painelInferior.height/2-10
+      text: qsTranslate("PrefsDialogBase", "Modo debug")
+      checked: false
+      onClicked: { checked = !checked; modoDebug = checked; }
+    }
     StyledTextLabel {
       x: painelInferior.width-42; y: painelInferior.height/2-5
       text: "(c)2026"
@@ -3160,7 +3179,7 @@ MuseScore {
 
         Button {
           text: "Limpar"
-          onClicked: logText.clear()
+          onClicked: { log = ""; logText.clear(); }
         }
 
         Button {
@@ -4183,7 +4202,9 @@ MuseScore {
   property var verificados: 0;
   property var acordeGrau: [];
   property var vozCF: null;
-  property var cfTrilhaDetectada: null; // trilha do texto "CF" encontrado na partitura (null = usar a escolha manual)
+  property bool modoDebug: false; // caixa "Modo debug": registra os passos da análise na janela de log
+  property var cfTrilhaDetectada: null;
+  property int fimFiguraR: -1; // nota de resolução da última figura reconhecida (cambiata, bordadura, passagem...) // trilha do texto "CF" encontrado na partitura (null = usar a escolha manual)
   // tonalidade em uso pela análise (vem do texto da partitura ou, na falta dele, das caixas da interface)
   property string tomTonica: "Dó";
   property string tomAcid: "";
@@ -6507,6 +6528,16 @@ MuseScore {
     msgExplica.estado = true;
     msgExplica.visible = true; return;
   }
+  // Mensagem detalhada: só é registrada quando a caixa "Modo debug" está marcada
+  function debugDetalhe(message) {
+    if (modoDebug) { debugLog(message); };
+  }
+  function abreLog() {
+    logText.text = (log.length > 0) ? log + "==============\n=============\n"
+                                    : "(nenhuma mensagem registrada ainda — marque \"Modo debug\" e clique em Verificar para ver os passos da análise)\n";
+    msgLog.visible = true;
+    msgLog.raise();
+  }
   function debugLog(message) {
     log += "|==> " + message + "\n"
     msgLog.visible = true;
@@ -6987,6 +7018,10 @@ MuseScore {
     var t = limpaTexto(texto, false).toUpperCase().replace(/[\s.:()\-]/g, "");
     return (t == "CF" || t == "CANTUS" || t == "CANTUSFIRMUS" || t.indexOf("CANTUSFIRMUS") == 0);
   }
+  // Grau em algarismos romanos, opcionalmente precedido de acidente (ex.: "I", "ii", "V7", "viiº", "V/V", "bVI", "(iv)")
+  function ehCifraRomana(texto) {
+    return /^[(\[]?\s*[b#♭♯]?\s*(VII|VI|V|IV|III|II|I)/i.test(texto || "");
+  }
   function ehTexto(anotacao) {
     return anotacao.type == Element.STAFF_TEXT || anotacao.type == Element.SYSTEM_TEXT;
   }
@@ -7271,9 +7306,27 @@ MuseScore {
   if (finaliza) { return; };
   aplicaTomInicial();
   vCantusFirmus();
-  analisaMelodia(); // função para analisar uma só voz da textura
-  analisaTodas(); // função para analisar todas as vozes da textura
-  analisaPares(); // função para analisar a textura em pares de vozes
+  if (modoDebug) {
+    var tiposCP = []; if (melodia) tiposCP.push("cantus firmus"); if (priEsp) tiposCP.push("1ª espécie"); if (secEsp) tiposCP.push("2ª espécie");
+    if (terEsp) tiposCP.push("3ª espécie"); if (quaEsp) tiposCP.push("4ª espécie"); if (quiEsp) tiposCP.push("5ª espécie"); if (livreCP) tiposCP.push("livre");
+    var tomIni = null; for (var k = 0; k < vozes.length; k++) { if (vozes[k] && vozes[k].tom) { tomIni = vozes[k].tom; break; }; };
+    var nCifras = 0; for (var k = 0; k < vozes.length; k++) { if (vozes[k] && vozes[k].cifras) { nCifras++; }; };
+    debugLog("=== Verificar: " + tiposCP.join(", ") + " | " + (processaTudo ? "partitura inteira" : "seleção") +
+             " | " + vozes.length + " posições, " + (vozes[0] ? vozes[0].nota.length : 0) + " vozes");
+    debugLog("Tonalidade inicial: " + tomTonica + tomAcid + " " + tomModo + (tomIni ? " (texto da partitura)" : " (escolha manual)"));
+    debugLog("Voz do CF: " + (vozCF + 1) + (cfTrilhaDetectada !== null ? " (texto na trilha " + cfTrilhaDetectada + ")" : " (escolha manual)"));
+    debugLog("Posições com cifra (grau romano): " + nCifras + " de " + vozes.length);
+  };
+  var etapas = ["melodia", "todas as vozes", "pares de vozes"];
+  for (var et = 0; et < etapas.length; et++) {
+    try { // melodia (uma voz), todas as vozes, pares de vozes
+      if (et == 0) { analisaMelodia(); } else if (et == 1) { analisaTodas(); } else { analisaPares(); };
+    } catch (e) {
+      debugLog("Erro na análise (" + etapas[et] + "): " + e + (e && e.lineNumber ? " — linha " + e.lineNumber : "") +
+               ". Os resultados desta etapa podem estar incompletos.");
+      vozesT = [];
+    };
+  };
   //debugLog(" resultado.length - antes:" + resultado.length);
   resultado = removeRepetição(resultado); // função para apresentar o resultado em uma nova janela
   //debugLog( " - resultado.length - depois:" + resultado.length);
@@ -7435,12 +7488,20 @@ MuseScore {
           if (tom === undefined) { tom = tomAntes; };
           for (var cif = 0; cif < segmento.annotations.length; cif++) {
             //debugLog(`Anotação ${cif}: tipo ${segmento.annotations[cif].type}, subStyle ${segmento.annotations[cif].subStyle}, texto ${segmento.annotations[cif].text}`);
-              if (segmento.annotations[cif].subStyle == 34 &&
-                  segmento.annotations[cif].type == Element.HARMONY) {
-                cifras = segmento.annotations[cif].text;
-            } else if (ehTexto(segmento.annotations[cif])) {
-                var tomLido = lerTonalidade(segmento.annotations[cif].text);
+              var anot = segmento.annotations[cif];
+              if (anot.type == Element.HARMONY) {
+                // cifra (Harmony A) ou "Análise por números romanos": aceita qualquer Harmony cujo texto seja um grau romano
+                var textoCifra = limpaTexto(anot.text, true);
+                if (ehCifraRomana(textoCifra)) { cifras = textoCifra; };
+                debugDetalhe("Comp. " + compasso + " tempo " + tempo + ": Harmony (subStyle " + anot.subStyle +
+                             ", harmonyType " + anot.harmonyType + ") \"" + anot.text + "\" -> " +
+                             (ehCifraRomana(textoCifra) ? "cifra " + textoCifra : "ignorada (não é grau romano)"));
+            } else if (ehTexto(anot)) {
+                var tomLido = lerTonalidade(anot.text);
                 if (tomLido) { tom = tomLido; };
+                debugDetalhe("Comp. " + compasso + " tempo " + tempo + ": texto \"" + anot.text + "\" -> " +
+                             (tomLido ? "tonalidade " + tomLido.tonica + tomLido.acidente + " " + tomLido.modo
+                                      : (ehTextoCF(anot.text) ? "cantus firmus" : "ignorado")));
             };
           };
 
@@ -9047,6 +9108,7 @@ MuseScore {
   //debugLog( "================ Coerência Harmônica =================\n")
     var novoX, acordeAnterior;
     var semCifra = []; // compassos com notas sem cifra
+    var cobertas = priEsp ? [] : mapaFigurasHarmonicas(); // notas fora do acorde que fazem parte de uma figura melódica
     for (var x=0;x<vozes.length;x++) {
       if (!vozes[x].cifras && semCifra.indexOf(vozes[x].compasso) == -1) { semCifra.push(vozes[x].compasso); };
       //debugLog(x, vozes[x].tom);
@@ -9071,22 +9133,9 @@ MuseScore {
                   (!cHarmoniaEx.checked && notaAcento == "f") ||
                   (!cHarmoniaEx2.checked && notaAcento == "mF")
                 )) {
-          if (!priEsp) {
-            //debugLog("compasso: " + vozes[x].compasso + " " + x);
-            novoX = cambiata(x, "ch"); if (novoX != x) { continue; };
-            novoX = bordadura4(x, "ch"); if (novoX != x) { continue; };
-            novoX = suspensão5(x, "ch"); if (novoX != x) { continue; };
-            novoX = notaPassagem5(x, "ch"); if (novoX != x) { continue; };
-            novoX = suspensão4(x, "ch"); if (novoX != x) { continue; };
-            novoX = notaPassagem4(x, "ch"); if (novoX != x) { continue; };
-            novoX = suspensão3(x, "ch"); if (novoX != x) { continue; };
-            novoX = bordadura(x, "ch"); if (novoX != x) { continue; };
-            novoX = notaPassagem(x, "ch"); if (novoX != x) { continue; };
-            novoX = apojatura(x, "ch"); if (novoX != x) { continue; };
-            novoX = antecipação(x, "ch"); if (novoX != x) { continue; };
-            novoX = escapada(x, "ch"); if (novoX != x) { continue; };
-            novoX = notaPedal(x, "ch"); if (novoX != x) { continue; };
-          };
+          if (cobertas[voz] && cobertas[voz][x]) { continue; }; // tratada (cambiata, passagem, bordadura...)
+          debugDetalhe("Comp. " + vozes[x].compasso + " tempo " + vozes[x].tempo[voz] + ", voz " + (voz+1) +
+                       ": nota fora do acorde " + (vozes[x].cifras || "") + " sem tratamento");
           verificados++;
           criaResultado(verificados, x, voz, voz, "nota não pertence ao acorde", 1, 1);
       };
@@ -9097,6 +9146,83 @@ MuseScore {
       debugLog("coerenciaHarmonica(): notas sem cifra no(s) compasso(s) " + faixasCompassos(semCifra) +
                " — verificação de notas fora do acorde ignorada nesses trechos.");
     };
+  }
+  // Coerência harmônica — varredura sequencial, como em dissonanciasL(): para cada voz, monta uma vez o par
+  // (voz analisada + voz do CF, ou a vizinha) e percorre a voz do início ao fim. Em cada posição tenta as figuras
+  // que começam ali (cambiata e bordadura dupla em qualquer nota; as demais só em nota fora do acorde); ao
+  // reconhecer uma, marca as notas da 1ª até a anterior à resolução e continua a partir da resolução.
+  // Retorna cobertas[voz][x] = true para as notas que fazem parte de uma figura.
+  function mapaFigurasHarmonicas() {
+    var cobertas = [];
+    var nV = vozes[0].nota.length;
+    if (nV < 2 || vozes.length < 2) { return cobertas; };
+    // notas fora do acorde, por voz e posição
+    var fora = [];
+    for (var v = 0; v < nV; v++) { fora.push([]); };
+    for (var x = 0; x < vozes.length; x++) {
+      var acorde = cifra2notas(vozes[x].cifras, x);
+      if (!acorde) { continue; };
+      texto2tonica(vozes[x].tom);
+      var tom = tonicaTPC(tomTonica, tomAcid);
+      for (var v = 0; v < nV; v++) {
+        if (vozes[x].nota[v]) { fora[v][x] = !sePertence(acorde, vozes[x].tonal[v] - tom); };
+      };
+    };
+    var salva = { vozesT: vozesT, vS: vS, vI: vI, vozCF: vozCF, livreCP: livreCP };
+    try {
+      for (var voz = 0; voz < nV; voz++) {
+        cobertas.push([]);
+        var outra = (salva.vozCF !== null && salva.vozCF >= 0 && salva.vozCF < nV && salva.vozCF != voz) ? salva.vozCF : (voz == 0 ? 1 : voz - 1);
+        var sup = Math.min(voz, outra), inf = Math.max(voz, outra);
+        var par = [];
+        for (var ac = 0; ac < vozes.length; ac++) {
+          par.push({
+            nota: [vozes[ac].nota[sup], vozes[ac].nota[inf]],
+            tonal: [vozes[ac].tonal[sup], vozes[ac].tonal[inf]],
+            trilha: [vozes[ac].trilha[sup], vozes[ac].trilha[inf]],
+            posição: [vozes[ac].posição[sup], vozes[ac].posição[inf]],
+            duração: [vozes[ac].duração[sup], vozes[ac].duração[inf]],
+            compasso: vozes[ac].compasso,
+            formula: vozes[ac].formula,
+            objeto: [vozes[ac].objeto[sup], vozes[ac].objeto[inf]],
+            ligadura: [vozes[ac].ligadura[sup], vozes[ac].ligadura[inf]],
+            tempo: [vozes[ac].tempo[sup], vozes[ac].tempo[inf]],
+            cifras: vozes[ac].cifras,
+            tom: vozes[ac].tom
+          });
+        };
+        vozesT = par; vS = sup; vI = inf; livreCP = false;
+        vozCF = (voz == inf) ? sup : inf; // faz as funções de tratamento examinarem só a voz 'voz'
+        var x = 0;
+        while (x < vozes.length) {
+          if (!vozes[x].nota[voz] || !vozes[x].nota[outra]) { x++; continue; };
+          var fim = -1;
+          var relatorAntes = relator;
+          fimFiguraR = -1;
+          if (cambiata(x, "ch") != x || bordadura4(x, "ch") != x) { fim = fimFiguraR; }
+          else if (fora[voz][x]) {
+            if (suspensão5(x, "ch") != x || notaPassagem5(x, "ch") != x || suspensão4(x, "ch") != x ||
+                notaPassagem4(x, "ch") != x || suspensão3(x, "ch") != x || bordadura(x, "ch") != x ||
+                notaPassagem(x, "ch") != x || apojatura(x, "ch") != x || antecipação(x, "ch") != x ||
+                escapada(x, "ch") != x || notaPedal(x, "ch") != x) { fim = fimFiguraR; };
+          };
+          var cobreForaAcorde = false; // só vale a figura que contém alguma nota fora do acorde
+          for (var k = x; k < fim; k++) { if (fora[voz][k]) { cobreForaAcorde = true; break; }; };
+          if (!cobreForaAcorde) { fim = -1; relator = relatorAntes; };
+          if (fim > x) {
+            for (var k = x; k < fim; k++) { cobertas[voz][k] = true; };
+            debugDetalhe("Coerência harmônica, voz " + (voz+1) + ": figura do comp. " + vozes[x].compasso + " tempo " + vozes[x].tempo[voz] +
+                         " até o comp. " + vozes[fim-1].compasso + " tempo " + vozes[fim-1].tempo[voz]);
+            x = fim;
+          } else { x++; };
+        };
+      };
+    } catch (e) {
+      debugLog("Erro na coerência harmônica (mapa de figuras): " + e + (e && e.lineNumber ? " — linha " + e.lineNumber : ""));
+    } finally {
+      vozesT = salva.vozesT; vS = salva.vS; vI = salva.vI; vozCF = salva.vozCF; livreCP = salva.livreCP;
+    };
+    return cobertas;
   }
   function faixasCompassos(lista) { // [1,2,3,5,7,8] -> "1–3, 5, 7–8"
     var c = lista.slice().sort(function(a, b) { return a - b; });
@@ -9193,6 +9319,8 @@ MuseScore {
         //debugLog("acusaDissonancia", acusaDissonancia);
 
         if (acusaDissonancia) {
+          debugDetalhe("Comp. " + vozesT[x].compasso + " tempo " + vozesT[x].tempo[0] + " (vozes " + (vS+1) + "-" + (vI+1) +
+                       "): dissonância sem tratamento reconhecido (notas " + vozesT[x].nota[0] + "/" + vozesT[x].nota[1] + ")");
           verificados++;
           if (priEsp) { criaResultado(verificados, x, vS, vI, "dissonância", 1, 2); } else
                 { criaResultado(verificados, x, vS, vI, "dissonância não tratada", 1, 2); };
@@ -9253,7 +9381,7 @@ MuseScore {
             case 1: var v = vI; break;
           };
           if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (v+1) + "\n"; };
-          return r;
+          fimFiguraR = r; return r;
         } else if (voz == vozFin) { return x; };
     };
   }
@@ -9318,7 +9446,7 @@ MuseScore {
             if (tipo == "td") { var nome = "- Tratamento de dissonância: suspensão RI 4 notas -"; avalia += 0.5; } else
             if (tipo == "ch") { var nome = "- Coerência Harmônica: suspensão RI 4 notas -"; };
             if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n"; };
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
         } else if (voz == vozFin) { return x; };
     };
   }
@@ -9393,7 +9521,7 @@ MuseScore {
             if (tipo == "td") { var nome = "- Tratamento de dissonância: suspensão RI 5 notas -"; avalia += 0.5; } else
             if (tipo == "ch") { var nome = "- Coerência Harmônica: suspensão RI 5 notas -"; };
             if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";};
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
         } else if (voz == vozFin) { return x; };
     };
   }
@@ -9467,13 +9595,33 @@ MuseScore {
           (dirCF == mov4 || !cambiLEx2.checked) && // cambiata na mesma direção do CF
           dCounter < 3 && // quantidade de dissonâncias
           notaInicial != "D" && notaResolve != "D" && // consonâncias
-          (dur2 <= dur1*2.1 && dur3 <= dur1*2.1 && dur4 <= dur1*2.1 && dur5 <= dur1*2.1) // proporção entre as durações de dissonâncias e consonâncias
+          (dur2 <= dur1*2.1 && dur3 <= dur1*2.1 && dur4 <= dur1*2.1) // proporção entre as durações de dissonâncias e consonâncias (a resolução pode ser mais longa)
         ) {
-          if (tipo == "td") { var nome = "- Tratamento de dissonância: cambiata -"; avalia += 0.5; } else
+          if (tipo == "td") { var nome = "- Tratamento de dissonância: cambiata -"; avalia += 0.5;
+                              debugDetalhe("Comp. " + vozesT[x].compasso + " tempo " + vozesT[x].tempo[voz] + ", voz " + (voz+1) + ": cambiata reconhecida"); } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: cambiata -"; };
             if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n"; };
-            if (r-1 == x) { return r; } else { return r-1; };
-        } else if (voz == vozFin) { return x; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
+        } else {
+          if (modoDebug && tipo == "td" && mov0 == mov1 && mov1 != 0 && mov2 == mov1*-1 && mov3 == mov2) {
+            var falhas = [];
+            if (!(intM0 < 3 && (intM1 == 3 || intM1 == 4) && intM2 < 3 && intM3 < 3)) falhas.push("intervalos melódicos");
+            if (!(((notaAcento == "F" || (cambiLEx1MF.checked && notaAcento == "mF")) &&
+                   (notaAcentoR == "F" || (cambiLEx1MF.checked && notaAcentoR == "mF"))) || !cambiLEx1.checked)) falhas.push("posição métrica da 1ª/última nota");
+            if (!(((!diss1 || (notaAcento1 != "F" && (cambiLEx3MF.checked || notaAcento1 != "mF"))) &&
+                   (!diss2 || (notaAcento2 != "F" && (cambiLEx3MF.checked || notaAcento2 != "mF"))) &&
+                   (!diss3 || (notaAcento3 != "F" && (cambiLEx3MF.checked || notaAcento3 != "mF")))) || !cambiLEx3.checked)) falhas.push("dissonância fora do tempo fraco");
+            if (!(diss1 || !cambiLEx4.checked)) falhas.push("2ª nota não é dissonante");
+            if (!((vozesT[np1].duração[voz] <= vozesT[x].duração[voz] && vozesT[np1].duração[voz] <= vozesT[r].duração[voz]) || !cambiLEx5.checked)) falhas.push("duração da 2ª nota");
+            if (!(dirCF == mov4 || !cambiLEx2.checked)) falhas.push("direção diferente do CF");
+            if (!(dCounter < 3)) falhas.push("3 dissonâncias");
+            if (!(notaInicial != "D" && notaResolve != "D")) falhas.push("1ª ou última nota dissonante");
+            if (!(dur2 <= dur1*2.1 && dur3 <= dur1*2.1 && dur4 <= dur1*2.1)) falhas.push("proporção entre durações");
+            debugDetalhe("Comp. " + vozesT[x].compasso + " tempo " + vozesT[x].tempo[voz] + ", voz " + (voz+1) +
+                         ": contorno de cambiata recusado — " + falhas.join(", "));
+          };
+          if (voz == vozFin) { return x; };
+        };
     };
   }
   function bordadura(x, tipo) { //debugLog(x,"=============== função bordadura =============");
@@ -9516,7 +9664,7 @@ MuseScore {
           if (tipo == "td") { var nome = "- Tratamento de dissonância: Bordadura -"; avalia += 0.3; } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: Bordadura -"; };
             if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";};
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
 
         } else if (voz == vozFin) { return x; };
     };
@@ -9568,7 +9716,7 @@ MuseScore {
           if (tipo == "td") { var nome = "- Tratamento de dissonância: Bordadura dupla -"; avalia += 0.5; } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: Bordadura dupla -"; };
           if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";; };
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
 
         } else if (voz == vozFin) { return x; };
     };
@@ -9622,7 +9770,7 @@ MuseScore {
                               if (terEsp || quiEsp || livreCP) { avalia += 0.2; } else { avalia += 0.3;}; } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: Nota de passagem -"; };
             if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";};
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
         } else if (voz == vozFin) { return x; };
     };
   }
@@ -9686,7 +9834,7 @@ MuseScore {
           if (tipo == "td") { var nome = "- Tratamento de dissonância: NP grupo 2 -"; avalia += 0.4; } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: NP grupo 2 -"; };
           if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";; };
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
         } else if (voz == vozFin) { return x; };
     };
   }
@@ -9769,7 +9917,7 @@ MuseScore {
           if (tipo == "td") { var nome = "- Tratamento de dissonância: NP grupo 3 -"; avalia += 0.4; } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: NP grupo 3 -"; };
           if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";; };
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
           //} else { return x-1; };
         } else if (voz == vozFin) { return x; };
     };
@@ -9810,7 +9958,7 @@ MuseScore {
           if (tipo == "td") { var nome = "- Tratamento de dissonância: Apojatura -"; avalia += 0.3; } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: Apojatura -"; };
             if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";};
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
         } else if (voz == vozFin) { return x; };
     };
   }
@@ -9858,7 +10006,7 @@ MuseScore {
           if (tipo == "td") { var nome = "- Tratamento de dissonância: Antecipação -"; avalia += 0.2; } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: Antecipação -"; };
             if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";};
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
         //  } else { return x; };
         } else if (voz == vozFin) { return x; };
     };
@@ -9910,7 +10058,7 @@ MuseScore {
           if (tipo == "td") { var nome = "- Tratamento de dissonância: Escapada -"; avalia += 0.2; } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: Escapada -"; };
             if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";};
-            if (r-1 == x) { return r; } else { return r-1; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r-1; };
           //} else { return x; };
         } else if (voz == vozFin) { return x; };
       };
@@ -9959,7 +10107,7 @@ MuseScore {
           if (tipo == "td") { var nome = "- Tratamento de dissonância: nota pedal -"; avalia += 0.2; } else
           if (tipo == "ch") { var nome = "- Coerência Harmônica: nota pedal -"; }
             if (tipo) { relator += nome + " Comp. " + vozesT[x].compasso + " , voz " + (voz+1) + "\n";};
-            if (r-1 == x) { return r; } else { return r; };
+            fimFiguraR = r; if (r-1 == x) { return r; } else { return r; };
       } else if (voz == vozFin) { return x; };
     };
   }

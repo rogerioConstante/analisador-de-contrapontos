@@ -30,6 +30,29 @@ Tags com sufixo `-ms2` são da linha para MuseScore 2; `v0.3-ms3` é a primeira 
     mais de uma voz por pauta);
   - tipos de elemento identificados por nome (`Element.STAFF_TEXT`,
     `Element.SYSTEM_TEXT`, `Element.HARMONY`) em vez de números fixos.
+- **Números romanos:** cifras feitas com "Análise por números romanos" do
+  MuseScore 4 passam a ser lidas (antes só eram aceitas cifras no estilo de
+  cifra comum); vale qualquer cifra cujo texto comece por um grau romano.
+- **Coerência harmônica:**
+  - corrigido o erro que interrompia a análise quando havia cifras (o relatório
+    não abria e o botão "Ver análise" ficava desabilitado): as funções de
+    tratamento eram chamadas sem o par de vozes montado;
+  - notas fora do acorde que fazem parte de uma figura (cambiata, bordadura
+    dupla, grupos de notas de passagem, suspensões etc.) não são mais marcadas:
+    a voz é percorrida em sequência, como na verificação de dissonâncias, e as
+    notas cobertas por cada figura reconhecida são consideradas tratadas;
+  - cada figura aparece uma única vez no relatório.
+- **Cambiata:** a nota de resolução pode ser mais longa que as demais (antes a
+  figura era recusada se a resolução durasse mais de 2,1 vezes a 1ª nota).
+- **Depuração:**
+  - botão **Log**, que abre a janela de log a qualquer momento;
+  - caixa **Modo debug**, que registra os passos da análise: resumo inicial
+    (tipo, tonalidade, voz do CF, cifras), textos e cifras lidos, figuras
+    reconhecidas, cambiatas recusadas (com o motivo) e dissonâncias ou notas
+    fora do acorde sem tratamento;
+  - um erro numa etapa da análise passa a ser mostrado no log, e o relatório
+    abre com o que foi analisado;
+  - o botão "Limpar" da janela de log apaga o registro de fato.
 
 ## v0.5.3 — 2026-11-19
 
