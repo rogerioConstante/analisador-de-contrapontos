@@ -7,7 +7,7 @@ marcando as notas envolvidas.
 
 ![Logo do Analisador de Contrapontos](Analisador/Logo.png)
 
-**Versão atual:** 0.5.3 (beta) · [Histórico de versões](CHANGELOG.md) · Licença [GPL-3.0](LICENSE)
+**Versão atual:** 0.5.4 (beta) · [Histórico de versões](CHANGELOG.md) · Licença [GPL-3.0](LICENSE)
 
 ## O que o plugin verifica
 
