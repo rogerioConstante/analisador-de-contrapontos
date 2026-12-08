@@ -4,7 +4,9 @@ Todas as versões estão disponíveis como *tags* no GitHub (aba **Tags**, ou em
 `https://github.com/rogerioConstante/analisador-de-contrapontos/tree/<tag>`).
 Tags com sufixo `-ms2` são da linha para MuseScore 2; `v0.3-ms3` é a primeira para MuseScore 3.
 
-## Após a v0.5.4 (ainda sem tag)
+## v0.5.5 — 2026-12-08
+
+*Instrumentos transpositores e análise com 3 ou mais vozes*
 
 - **Instrumentos transpositores:** a grafia usada é a de concerto (`tpc1`),
   coerente com a altura real; consonâncias/dissonâncias, graus e cifras não

@@ -1,5 +1,5 @@
 //=========================================================================================\\
-//  Analisador de Contrapontos v0.5.4                                                      \\
+//  Analisador de Contrapontos v0.5.5                                                      \\
 //                                                                                         \\
 //  Copyright (C)2026 Rogério Tavares Constante                                            \\
 //                                                                                         \\
@@ -24,7 +24,7 @@ import Qt.labs.platform 1.1 as Platform
 import FileIO 3.0
 
 MuseScore {
-  version: "0.5.4"
+  version: "0.5.5"
   title: "Analisador de Contrapontos"
   pluginType: "dialog"
   categoryCode: "Contraponto"
@@ -93,7 +93,7 @@ MuseScore {
       StyledTextLabel {
         width: parent.width
         y: painelEsquerdo.height/2-40
-        text: "Analisador de Contrapontos v0.5.4"
+        text: "Analisador de Contrapontos v0.5.5"
         color: corTextoDestaque
         font.pixelSize: 30
       }
@@ -7388,7 +7388,7 @@ MuseScore {
   //---------------------------------------
   function carregarNotas() {
 
-   //debugLog("Analisador de Contrapontos v0.5.4 .... Rogério Tavares Constante - 2026(c)")
+   //debugLog("Analisador de Contrapontos v0.5.5 .... Rogério Tavares Constante - 2026(c)")
 
     if (typeof curScore == 'undefined' || curScore == null) { // verifica se há partitura
       //debugLog("nenhuma partitura encontrada");
