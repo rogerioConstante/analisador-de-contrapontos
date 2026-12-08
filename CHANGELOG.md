@@ -12,6 +12,16 @@ Tags com sufixo `-ms2` são da linha para MuseScore 2; `v0.3-ms3` é a primeira 
 - **3 ou mais vozes:** a leitura avança pela voz de menor duração entre todas;
   antes, comparando só vozes vizinhas, podia pular posições (ex.: a 2ª colcheia
   do soprano contra mínima no contralto e semínimas no baixo).
+- **Análise por pares com 3 ou mais vozes:** cada par de vozes passa a ter só as
+  posições em que uma das duas ataca uma nota ou pausa. Antes, os ataques das
+  outras vozes (ex.: baixo em colcheias) criavam posições intermediárias, e a
+  resolução, a preparação e as durações dos tratamentos de dissonância eram
+  procuradas no lugar errado (ex.: no contratempo, e não no tempo seguinte). A
+  coerência harmônica usa a mesma linha do tempo por par. A 2 vozes nada muda.
+- **Relatório:** os tratamentos reconhecidos indicam o número real da voz (antes
+  aparecia a posição dentro do par, sempre "voz 1" ou "voz 2").
+- **Cambiata:** a opção "cambiata na mesma direção do CF" passa a ler a direção
+  na voz do CF real, esteja ela ou não no par analisado.
 
 ## v0.5.4 — 2026-12-03
 
