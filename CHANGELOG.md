@@ -4,6 +4,15 @@ Todas as versões estão disponíveis como *tags* no GitHub (aba **Tags**, ou em
 `https://github.com/rogerioConstante/analisador-de-contrapontos/tree/<tag>`).
 Tags com sufixo `-ms2` são da linha para MuseScore 2; `v0.3-ms3` é a primeira para MuseScore 3.
 
+## Após a v0.5.4 (ainda sem tag)
+
+- **Instrumentos transpositores:** a grafia usada é a de concerto (`tpc1`),
+  coerente com a altura real; consonâncias/dissonâncias, graus e cifras não
+  mudam mais com o "Tom de concerto" ligado ou desligado.
+- **3 ou mais vozes:** a leitura avança pela voz de menor duração entre todas;
+  antes, comparando só vozes vizinhas, podia pular posições (ex.: a 2ª colcheia
+  do soprano contra mínima no contralto e semínimas no baixo).
+
 ## v0.5.4 — 2026-12-03
 
 *Leitura dos textos da partitura, números romanos, coerência harmônica e modo debug*

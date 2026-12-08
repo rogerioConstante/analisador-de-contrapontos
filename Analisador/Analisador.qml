@@ -7549,7 +7549,7 @@ MuseScore {
                   var notas = segmento.elementAt(trilha).notes;
                   for (var j=notas.length-1; j>=0;j--) {
                     vozes[seg].nota[voz] = notas[j].pitch;
-                    vozes[seg].tonal[voz] = notas[j].tpc
+                    vozes[seg].tonal[voz] = notas[j].tpc1; // grafia de concerto (coerente com 'pitch', independe do modo Tom de concerto)
                     vozes[seg].trilha[voz] = trilha;
                     vozes[seg].posição[voz] = segmento.tick;
                     vozes[seg].duração[voz] = duração;
@@ -7595,10 +7595,12 @@ MuseScore {
           };
 
             if (carregou) { //debugLog("vozes", seg, ":", vozes[seg].nota[0], vozes[seg].nota[1]);
-              cursor.track = trilhaInicial;
+              // avança pela voz de menor duração entre todas (com 3+ vozes, comparar só com a vizinha pulava posições)
+              var menorDura = 0;
               for (var i=1;i<vozes[seg].nota.length;i++) {
-                  if (vozes[seg].duração[i] < vozes[seg].duração[i-1]) { cursor.track = vozes[seg].trilha[i]; };
+                  if (vozes[seg].duração[i] < vozes[seg].duração[menorDura]) { menorDura = i; };
               };
+              cursor.track = (vozes[seg].trilha[menorDura] !== undefined) ? vozes[seg].trilha[menorDura] : trilhaInicial;
               seg++;
             };
 
