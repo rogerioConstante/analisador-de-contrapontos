@@ -4,6 +4,28 @@ Todas as versões estão disponíveis como *tags* no GitHub (aba **Tags**, ou em
 `https://github.com/rogerioConstante/analisador-de-contrapontos/tree/<tag>`).
 Tags com sufixo `-ms2` são da linha para MuseScore 2; `v0.3-ms3` é a primeira para MuseScore 3.
 
+## Após a v0.5.5 (ainda sem tag)
+
+- **Pausas:** nova opção "Pausa de articulação até:" no painel Configurações
+  (nenhuma, semicolcheia, colcheia — padrão —, semínima, mínima). Pausas
+  seguidas somam a duração.
+  - *Articulação* (até o limite): a nota anterior continua valendo em todas as
+    análises, inclusive as verticais, e sua duração passa a incluir a pausa
+    (colcheia + pausa de colcheia = semínima).
+  - *Cesura* (acima do limite) e *pausa inicial*: a voz fica em silêncio. Não
+    forma intervalos com as outras vozes, e as linhas melódicas e as comparações
+    entre posições não atravessam o silêncio.
+  - A posição inicial com pausa deixa de ser descartada. Deixam de ocorrer:
+    falso cruzamento e falsas 5ªs/8ªs ocultas em entradas atrasadas; análise
+    melódica interrompida na primeira pausa; dissonância acusada durante uma
+    pausa; nota "fora do acorde" em voz em silêncio.
+  - Intervalo inicial: só o 1º momento em que duas vozes soam juntas (entradas
+    seguintes não contam). Intervalo final, alcance do intervalo final e
+    sensível na cadência usam o último momento com notas atacadas (ignoram
+    pausas no fim). Nota inicial e final: 1ª e última nota de cada voz.
+- **Sensível na cadência:** a busca não dá mais erro ao recuar antes do início
+  do trecho.
+
 ## v0.5.5 — 2026-12-08
 
 *Instrumentos transpositores e análise com 3 ou mais vozes*

@@ -2995,6 +2995,36 @@ MuseScore {
         }
       }
     }
+    Rectangle { // Pausas
+      x: 5; y: 462;
+      width: 180
+      height: 38
+      color: corPainelDestaque
+
+      StyledTextLabel {
+        x: 5; y: 2
+        text: qsTranslate("PrefsDialogBase", "Pausa de articulação até:")
+        font.pixelSize: 10
+        color: corTextoDestaque
+      }
+      StyledDropdown {
+        id: cxPausa
+        x: 5; y: 16
+        width: 170
+        height: 20
+        model: [
+          { 'text': "nenhuma (toda pausa é cesura)", 'value': 0 },
+          { 'text': "semicolcheia", 'value': 120 },
+          { 'text': "colcheia", 'value': 240 },
+          { 'text': "semínima", 'value': 480 },
+          { 'text': "mínima", 'value': 960 }
+        ]
+        currentIndex: 2
+        onActivated: function(index, value) {
+          currentIndex = index
+        }
+      }
+    }
     Rectangle { // Relatório
       x: 5; y: 504;
       width: 180
@@ -7506,7 +7536,7 @@ MuseScore {
             };
           };
 
-          vozes[seg] = { nota: [], tonal: [], posição: [], duração: [], trilha: [], objeto: [], ligadura: [], tempo: [], cifras: [], tom: [], ataque: [] };
+          vozes[seg] = { nota: [], tonal: [], posição: [], duração: [], trilha: [], objeto: [], ligadura: [], tempo: [], cifras: [], tom: [], ataque: [], pausa: [] };
 
           // Passo 1: ler as notas e guardar em "vozes"
             for (trilha = trilhaInicial; trilha < trilhaFinal; trilha++) {
@@ -7524,6 +7554,7 @@ MuseScore {
                     vozes[seg].objeto[voz] = segmento.elementAt(trilha).rest;
                     vozes[seg].ligadura[voz] = true;
                     vozes[seg].ataque[voz] = true; // pausa começa aqui
+                    vozes[seg].pausa[voz] = true;
                     vozes[seg].tempo[voz] = tempo;
                     vozes[seg].cifras = cifras;
                     vozes[seg].tom = tom;
@@ -7541,6 +7572,7 @@ MuseScore {
                       vozes[seg].objeto[voz] = segmento.elementAt(trilha).rest;
                       vozes[seg].ligadura[voz] = true;
                       vozes[seg].ataque[voz] = true; // pausa começa aqui
+                      vozes[seg].pausa[voz] = true;
                       vozes[seg].tempo[voz] = tempo;
                       vozes[seg].cifras = cifras;
                       vozes[seg].tom = tom;
@@ -7561,6 +7593,7 @@ MuseScore {
                     vozes[seg].objeto[voz] = notas[j];
                     if (notas[j].tieBack) { vozes[seg].ligadura[voz] = true; } else { vozes[seg].ligadura[voz] = false; }
                     vozes[seg].ataque[voz] = true; // nota (ou nota ligada) começa aqui
+                    vozes[seg].pausa[voz] = false;
                     vozes[seg].tempo[voz] = tempo;
                     vozes[seg].cifras = cifras;
                     vozes[seg].tom = tom;
@@ -7586,6 +7619,7 @@ MuseScore {
                   vozes[seg].objeto[voz] = vozes[seg-1].objeto[y];
                               vozes[seg].ligadura[voz] = true;
                               vozes[seg].ataque[voz] = false; // só prolongamento
+                              vozes[seg].pausa[voz] = (vozes[seg-1].pausa && vozes[seg-1].pausa[y]) ? true : false;
                               vozes[seg].tempo[voz] = tempo;
                   vozes[seg].cifras = cifras;
                   vozes[seg].tom = tom;
@@ -7616,9 +7650,7 @@ MuseScore {
 
     if (seg == 0) { msgErros.text += "Nenhum acorde carregado!!\n";
                           msgErros.estado=true; (typeof(quit) === 'undefined' ? Qt.quit : quit)(); };
-  for (var x=0;x<vozes[0].nota.length;x++) {
-    if (vozes[0].nota[x] == 0) { vozes.splice(0, 1); x--; break; };
-  };
+  classificaPausas(); // articulação (nota continua valendo) ou silêncio (pausa inicial ou cesura: nota = 0)
   //for (var x=0;x<vozes.length;x++) {
   //debugLog("vozes:", 1, vozes[1].nota); fechaMsgErros();
   //};
@@ -7627,6 +7659,91 @@ MuseScore {
       msgErros.text = "Erro! \n Não foi detectada quantidade mínima de notas!";
                         msgErros.visible=true; finaliza = true; return; };
   }
+  // ------------------- pausas -----------
+  // Pausa de articulação: pausa (ou sequência de pausas) de até 'limitePausa()' ticks depois de uma nota. A nota anterior
+  // continua valendo em todas as análises (como um staccato: colcheia + pausa de colcheia = semínima): a posição recebe
+  // a nota, como prolongamento, e a duração da nota passa a incluir a pausa.
+  // Silêncio: pausa inicial (antes da 1ª nota da voz) ou cesura (pausa maior que o limite). A voz fica com nota = 0 e
+  // é ignorada nas análises; as linhas melódicas e as comparações entre posições não atravessam o silêncio.
+  function limitePausa() {
+    var valores = [0, 120, 240, 480, 960];
+    return valores[cxPausa.currentIndex] || 0;
+  }
+  function classificaPausas() {
+    if (!vozes.length) { return; };
+    var nV = vozes[0].nota.length, limite = limitePausa();
+    for (var v = 0; v < nV; v++) {
+      var temNota = false, x = 0;
+      while (x < vozes.length) {
+        if (!vozes[x].pausa || !vozes[x].pausa[v]) { if (vozes[x].nota[v]) { temNota = true; }; x++; continue; };
+        var ini = x;
+        while (x < vozes.length && vozes[x].pausa && vozes[x].pausa[v]) { x++; };
+        var fimTick = (x < vozes.length) ? vozes[x].posição[v] : (vozes[x-1].posição[v] + vozes[x-1].duração[v]);
+        var dur = fimTick - vozes[ini].posição[v];
+        var tipoP;
+        if (!temNota) { tipoP = "inicial"; } else if (limite > 0 && dur <= limite) { tipoP = "articulação"; } else { tipoP = "cesura"; };
+        if (tipoP == "articulação") {
+          var ant = ini - 1, atk = ant;
+          while (atk > 0 && !vozes[atk].ataque[v]) { atk--; };
+          for (var k = atk; k <= ant; k++) { vozes[k].duração[v] += dur; };
+          for (var k = ini; k < x; k++) {
+            vozes[k].nota[v] = vozes[ant].nota[v];
+            vozes[k].tonal[v] = vozes[ant].tonal[v];
+            vozes[k].objeto[v] = vozes[ant].objeto[v];
+            vozes[k].duração[v] = fimTick - vozes[k].posição[v];
+            vozes[k].ligadura[v] = true;
+            vozes[k].ataque[v] = false; // continua a nota anterior
+          };
+        } else {
+          for (var k = ini; k < x; k++) { vozes[k].nota[v] = 0; vozes[k].tonal[v] = 0; };
+        };
+        debugDetalhe("Pausa na voz " + (v+1) + ", comp. " + vozes[ini].compasso + " tempo " + vozes[ini].tempo[v] +
+                     " (" + dur + " ticks): " + (tipoP == "articulação" ? "articulação (a nota anterior continua valendo)" :
+                     (tipoP == "inicial" ? "pausa inicial (voz em silêncio)" : "cesura (voz em silêncio)")));
+      };
+    };
+  }
+  function soa(n) { return (n !== undefined && n !== null && n > 0); }
+  function soaPar(x) { return (vozesT[x] && vozesT[x].nota && soa(vozesT[x].nota[0]) && soa(vozesT[x].nota[1])) ? true : false; }
+  function vozesSoando(x) {
+    var n = 0;
+    for (var v = 0; v < vozes[x].nota.length; v++) { if (soa(vozes[x].nota[v])) { n++; }; };
+    return n;
+  }
+  function primeiroMomento() { // 1ª posição em que pelo menos duas vozes soam juntas
+    for (var x = 0; x < vozes.length; x++) { if (vozesSoando(x) >= 2) { return x; }; };
+    return -1;
+  }
+  function ultimoMomento() { // última posição em que pelo menos duas vozes soam juntas e alguma ataca uma nota
+    for (var x = vozes.length - 1; x >= 0; x--) {
+      if (vozesSoando(x) < 2) { continue; };
+      for (var v = 0; v < vozes[x].nota.length; v++) {
+        if (soa(vozes[x].nota[v]) && vozes[x].ataque && vozes[x].ataque[v] && !(vozes[x].pausa && vozes[x].pausa[v])) { return x; };
+      };
+    };
+    return -1;
+  }
+  function primeiraNota(voz) { for (var x = 0; x < vozes.length; x++) { if (soa(vozes[x].nota[voz])) { return x; }; }; return -1; }
+  function ultimaNota(voz) { for (var x = vozes.length - 1; x >= 0; x--) { if (soa(vozes[x].nota[voz])) { return x; }; }; return -1; }
+  // Linha melódica da voz em trechos separados pelos silêncios. modo "ataque": só as notas atacadas (sem ligaduras e
+  // prolongamentos); modo "muda": cada mudança de nota. estendePos: a última nota do trecho guarda a posição dos seus
+  // prolongamentos (usado em repetiçãoNotas).
+  function trechosVoz(voz, modo, estendePos) {
+    var trechos = [], atual = [];
+    for (var x = 0; x < vozes.length; x++) {
+      var n = vozes[x].nota[voz];
+      if (!soa(n)) { if (atual.length) { trechos.push(atual); atual = []; }; continue; };
+      var entra;
+      if (modo == "muda") { entra = (atual.length == 0 || n != vozes[x-1].nota[voz]); }
+        else { entra = (atual.length == 0 || !vozes[x].ligadura[voz]); };
+      if (entra) { atual.push({ nota: n, tonal: vozes[x].tonal[voz], pos: x }); }
+        else if (estendePos && atual.length > 1) { atual[atual.length-1].pos = x; };
+    };
+    if (atual.length) { trechos.push(atual); };
+    return trechos;
+  }
+  function primeiroPar() { for (var k = 0; k < vozesT.length; k++) { if (soaPar(k)) { return k; }; }; return -1; }
+  function ultimoPar() { for (var k = vozesT.length - 1; k >= 0; k--) { if (soaPar(k)) { return k; }; }; return -1; }
   // Monta o par de vozes (sup, inf) só com as posições em que pelo menos uma das duas ataca uma nota ou pausa.
   // Com 3+ vozes, as posições criadas por ataques de outras vozes (ex.: baixo em colcheias) são omitidas, e cada
   // par fica com a estrutura que as funções de tratamento esperam (próxima posição = próximo evento do par).
@@ -7709,7 +7826,8 @@ MuseScore {
   var vozInicial = 0, vozFinal = 1;
     for (var voz = vozInicial; voz <= vozFinal; voz++) {
       if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
-      var x = vozes.length - 1;
+      var x = ultimaNota(voz); // última nota que soa (ignora pausas finais)
+      if (x < 1 || !soa(vozes[x-1].nota[voz])) { continue; };
       var g1 = parseInt(verificaGrauMelodico(vozes[x-1].tonal[voz], x-1));
       //debugLog("g1:" + g1 + "\nbtModo.currentValue:" + btModo.currentValue)
       if (tomModoValor < 3) {
@@ -7786,7 +7904,7 @@ MuseScore {
   for (var voz = vozInicial; voz <= vozFinal; voz++) {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     for (var x=1;x<vozes.length;x++) { // percorre acordes
-    if (!vozes[x].nota[voz] || !vozes[x-1].nota[voz]) {break;};
+    if (!soa(vozes[x].nota[voz]) || !soa(vozes[x-1].nota[voz])) {continue;}; // silêncio
     var intN = Math.abs(vozes[x].nota[voz] - vozes[x-1].nota[voz]);
     var intCT = Math.abs(vozes[x].tonal[voz] - vozes[x-1].tonal[voz]);
 
@@ -7807,7 +7925,7 @@ MuseScore {
   for (var voz = vozInicial; voz <= vozFinal; voz++) {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     for (var x=1;x<vozes.length;x++) { // percorre acordes
-    if (!vozes[x].nota[voz] || !vozes[x-1].nota[voz]) {return;};
+    if (!soa(vozes[x].nota[voz]) || !soa(vozes[x-1].nota[voz])) {continue;}; // silêncio
 
     var intervalo = vozes[x].nota[voz] - vozes[x-1].nota[voz];
     var intCT = vozes[x].tonal[voz] - vozes[x-1].tonal[voz];
@@ -7829,7 +7947,7 @@ MuseScore {
   for (var voz = vozInicial; voz <= vozFinal; voz++) {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     for (var x=1;x<vozes.length;x++) { // percorre acordes
-    if (!vozes[x].nota[voz] || !vozes[x-1].nota[voz]) {break;};
+    if (!soa(vozes[x].nota[voz]) || !soa(vozes[x-1].nota[voz])) {continue;}; // silêncio
     var intCT = Math.abs(vozes[x].tonal[voz] - vozes[x-1].tonal[voz]);
     // distância no ciclo de quintas (tpc): 0-5 = justos, maiores e menores; 6 = trítono (4ªA/5ªd);
     // 7 ou mais = demais aumentados e diminutos (1ªA/8ªd, 2ªA/7ªd, 4ªd/5ªA, 3ªd/6ªA, 3ªA/6ªd, 2ªd/7ªA...)
@@ -7847,11 +7965,8 @@ MuseScore {
   var vozInicial = 0, vozFinal = vozes[1].tonal.length-1;
   for (var voz = vozInicial; voz <= vozFinal; voz++) {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
-    var nv = []; // somente as notas atacadas (ignora prolongamentos e ligaduras)
-    for (var x=0;x<vozes.length;x++) {
-      if (!vozes[x].nota[voz]) { break; };
-      if (x == 0 || !vozes[x].ligadura[voz]) { nv.push({ nota: vozes[x].nota[voz], tonal: vozes[x].tonal[voz], pos: x }); };
-    };
+    var trechos = trechosVoz(voz, "ataque"); // somente as notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { var nv = trechos[t];
     for (var k=1;k<nv.length;k++) {
       var iTrit = nv[k].nota - nv[k-1].nota;
       var dTpc = Math.abs(nv[k].tonal - nv[k-1].tonal);
@@ -7867,6 +7982,7 @@ MuseScore {
       verificados++;
       criaResultado(verificados, nv[k].pos, voz, voz, "trítono melódico", nv[k].pos - nv[k-1].pos + 1, 1);
     };
+    }; // trechos
   };
   }
   function melodia8() {
@@ -7877,7 +7993,7 @@ MuseScore {
   for (var voz = vozInicial; voz <= vozFinal; voz++) {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     for (var x=1;x<vozes.length;x++) { // percorre acorde
-    if (!vozes[x].nota[voz] || !vozes[x-1].nota[voz]) {break;};
+    if (!soa(vozes[x].nota[voz]) || !soa(vozes[x-1].nota[voz])) {continue;}; // silêncio
 
     var intervalo = Math.abs(vozes[x].nota[voz] - vozes[x-1].nota[voz]);
 
@@ -7897,11 +8013,8 @@ MuseScore {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     var novaVoz = [], mov = [], qtM = 0, posI = 0;
 
-    for (var x=0;x<vozes.length;x++) {
-      if (!vozes[x].ligadura[voz]) {
-        novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-      };
-    };
+    var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t]; mov = []; qtM = 0; posI = 0;
 
     for (var x=1;x<novaVoz.length;x++) { // percorre acordes extremidade 1
 
@@ -7925,6 +8038,7 @@ MuseScore {
         listaVerifica(intervalo);
         };
     };
+    }; // trechos
   };
   function listaVerifica(intervalo) {
     if ((intervalo == 6 || intervalo == 18) && pIni > 1) {
@@ -7943,11 +8057,8 @@ MuseScore {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     var novaVoz = [], mov = [], qtM = 0, posI = 0;
 
-    for (var x=0;x<vozes.length;x++) {
-      if (!vozes[x].ligadura[voz]) {
-        novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-      };
-    };
+    var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t]; mov = []; qtM = 0; posI = 0;
 
     for (var x=1;x<novaVoz.length;x++) { // percorre acordes extremidade 1
 
@@ -7987,6 +8098,7 @@ MuseScore {
         };
       };
     };
+    }; // trechos
   };
   function listaVerifica(intervalo) {
     if ((intervalo == 6 || intervalo == 18) && pIni > 1) {
@@ -8004,11 +8116,8 @@ MuseScore {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     var novaVoz = [];
 
-    for (var x=0;x<vozes.length;x++) {
-      if (!vozes[x].ligadura[voz]) {
-        novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-      };
-    };
+    var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t];
 
     for (var x=2;x<novaVoz.length;x++) { // percorre acordes
 
@@ -8022,6 +8131,7 @@ MuseScore {
         criaResultado(verificados,  novaVoz[x].pos, voz, voz, "dissonância composta", numNotas, 1);
     };
     };
+    }; // trechos
   };
   }
   function melodia5() {
@@ -8034,11 +8144,8 @@ MuseScore {
   for (var voz = vozInicial; voz <= vozFinal; voz++) {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     var novaVoz = [];
-    for (var x=0;x<vozes.length;x++) {
-      if (!vozes[x].ligadura[voz]) {
-        novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-      };
-    };
+    var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t];
     for (var x=2;x<novaVoz.length;x++) { // percorre acordes
     if (!novaVoz[x].nota || !novaVoz[x-1].nota) {continue;};
 
@@ -8059,6 +8166,7 @@ MuseScore {
       };
     };
     };
+    }; // trechos
   };
   }
   function variedadeDirecionamento() {
@@ -8070,11 +8178,8 @@ MuseScore {
     var asc = [], desc = [], mov = [], novaVoz = [];
     var qtA = 0, qtD = 0, qtN = 0, pos1 = 0;
 
-    for (var x=0;x<vozes.length;x++) {
-      if (!vozes[x].ligadura[voz]) {
-        novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-      };
-    };
+    var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t]; asc = []; desc = []; mov = []; qtA = 0; qtD = 0; qtN = 0; pos1 = 0;
 
     for (var x=1;x<novaVoz.length;x++) { // percorre acordes
 
@@ -8099,6 +8204,7 @@ MuseScore {
 
     };
     testaQt(qtN);
+    }; // trechos
   };
   function testaQt(qt) {
 
@@ -8116,12 +8222,8 @@ MuseScore {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     var novaVoz = []; var qt = 0, pos1 = 0;
 
-    for (var x=0;x<vozes.length;x++) {
-      //debugLog(x,")",vozes[x].nota[voz], vozes[x].ligadura[voz]);
-      if (!vozes[x].ligadura[voz]) {
-        novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-      } else if (novaVoz.length > 1) { novaVoz[novaVoz.length-1].pos = x; };
-    };
+    var trechos = trechosVoz(voz, "ataque", true); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t]; qt = 0; pos1 = 0;
 
     for (var x=1;x<novaVoz.length;x++) { // percorre acordes
 
@@ -8143,6 +8245,7 @@ MuseScore {
     //debugLog(">=<=><=>=<=>", voz, novaVoz.length, pos1);
     var posIni = novaVoz[novaVoz.length-1].pos - novaVoz[pos1].pos;
     testaRep();
+    }; // trechos
     };
   function testaRep() {
       if (qt > qtRep) {
@@ -8160,11 +8263,8 @@ MuseScore {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     var novaVoz = [];
 
-    for (var x=0;x<vozes.length;x++) {
-      if (!vozes[x].ligadura[voz]) {
-        novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-      };
-    };
+    var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t];
 
     for (var x=3;x<novaVoz.length;x++) { // percorre acordes
 
@@ -8182,6 +8282,7 @@ MuseScore {
         novaVoz[x-1].nota == novaVoz[x-7].nota && novaVoz[x-2].nota == novaVoz[x-8].nota
         && (novaVoz[x].nota != novaVoz[x-1].nota || novaVoz[x].nota != novaVoz[x-2].nota)) { verRepPad(9,3); };
     };
+    }; // trechos
   };
   function verRepPad(a,b) {
 
@@ -8205,11 +8306,8 @@ MuseScore {
   for (var voz = vozInicial; voz <= vozFinal; voz++) {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     var novaVoz = [];
-    for (var x=0;x<vozes.length;x++) {
-      if (!vozes[x].ligadura[voz]) {
-        novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-      };
-    };
+    var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t];
 
     for (var x=2;x<novaVoz.length;x++) { // percorre acordes
     if (!novaVoz[x].nota || !novaVoz[x-1].nota) { break; };
@@ -8230,6 +8328,7 @@ MuseScore {
         criaResultado(verificados, novaVoz[x].pos, voz, voz, "arpejo de acorde", posIni, 1); };
     };
     };
+    }; // trechos
   };
   }
   function melodiaPF() {
@@ -8248,6 +8347,7 @@ MuseScore {
     for (var x=0;x<vozes.length;x++) { // percorre acordes para encontrar pontos focais
 
     vozSup[x] = vozes[x].nota[voz];
+    if (!soa(vozSup[x])) { continue; }; // silêncio
 
     if (vozSup[x] > pfSs) { pfSs = vozSup[x]; };
     if (vozSup[x] < pfSi) { pfSi = vozSup[x]; };
@@ -8289,12 +8389,8 @@ MuseScore {
     //debugLog("=> voz", voz);
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     var novaVoz = []; var int1, int2, int3, int4;
-    for (var x=0;x<vozes.length;x++) { // cria novaVoz excluindo repetições e ligaduras
-    if (x > 0) {
-      if (vozes[x].nota[voz] != vozes[x-1].nota[voz]) {
-        novaVoz.push({ nota: vozes[x].nota[voz], tonal: vozes[x].tonal[voz], pos: x}) ;
-      }; } else { novaVoz.push({ nota: vozes[x].nota[voz], tonal: vozes[x].tonal[voz], pos: x}); };
-    };
+    var trechos = trechosVoz(voz, "muda"); // novaVoz excluindo repetições e ligaduras, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t];
 
     for (var x=0;x<novaVoz.length-1;x++) { // verifica o grau e se possuem alterações
       var alt1 = verificaGrauMelodico(novaVoz[x].tonal, novaVoz[x].pos);
@@ -8395,6 +8491,7 @@ MuseScore {
         };
       };
     };
+    }; // trechos
   };
   function verificaAlter() {
     //debugLog(">>>>>> alteração 6º e/ou 7º", novaVoz[x].pos, novaVoz[a].pos );
@@ -8417,8 +8514,10 @@ MuseScore {
   for (var voz = vozInicial; voz <= vozFinal; voz++) {
     if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
     var test1 = false, test2 = false, test3 = false, test4 = false, test5 = false, test6 = false;
-    var nI = parseInt(verificaGrauMelodico(vozes[0].tonal[voz], 0));
-    var nF = parseInt(verificaGrauMelodico(vozes[vozes.length-1].tonal[voz], vozes.length-1));
+    var xI = primeiraNota(voz), xF = ultimaNota(voz); // ignora pausas iniciais e finais
+    if (xI < 0) { continue; };
+    var nI = parseInt(verificaGrauMelodico(vozes[xI].tonal[voz], xI));
+    var nF = parseInt(verificaGrauMelodico(vozes[xF].tonal[voz], xF));
 
     if (tonic.checked && nI == 1) { test1 = true; };
     if (terça.checked && nI == 3) { test2 = true; };
@@ -8441,11 +8540,11 @@ MuseScore {
 
     if (!test1 && !test2 && !test3) {
             verificados++;
-            criaResultado(verificados, 0, voz, voz, nomeI, 1, 1);
+            criaResultado(verificados, xI, voz, voz, nomeI, 1, 1);
         };
     if (!test4 && !test5 && !test6) {
             verificados++;
-            criaResultado(verificados, vozes.length-1, voz, voz, nomeF, 1, 1);
+            criaResultado(verificados, xF, voz, voz, nomeF, 1, 1);
         };
     };
   }
@@ -8457,11 +8556,8 @@ MuseScore {
     for (var voz = vozInicial; voz <= vozFinal; voz++) {
       if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
       var novaVoz = [];
-      for (var x=0;x<vozes.length;x++) {
-        if (!vozes[x].ligadura[voz]) {
-          novaVoz.push({ nota: vozes[x].nota[voz], tonal: vozes[x].tonal[voz], pos: x}) ;
-        };
-      };
+      var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t];
 
       for (var x=2;x<novaVoz.length;x++) { // percorre acordes
       if (!novaVoz[x].nota || !novaVoz[x-1].nota) { break; };
@@ -8483,6 +8579,7 @@ MuseScore {
           criaResultado(verificados, novaVoz[x].pos, voz, voz, "2 saltos na mesma direção", posIni, 1);
       };
       };
+    }; // trechos
     };
   }
   function doisSaltosMContra() {
@@ -8494,11 +8591,8 @@ MuseScore {
     for (var voz = vozInicial; voz <= vozFinal; voz++) {
       if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
       var novaVoz = [];
-      for (var x=0;x<vozes.length;x++) {
-        if (!vozes[x].ligadura[voz]) {
-          novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-        };
-      };
+      var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t];
       for (var x=4;x<novaVoz.length;x++) { // percorre acordes
       if (!novaVoz[x].nota || !novaVoz[x-1].nota) { break; };
 
@@ -8528,6 +8622,7 @@ MuseScore {
           criaResultado(verificados, novaVoz[x-1].pos, voz, voz, "2 saltos em mov. contrário", posIni, 1);
       };
       };
+    }; // trechos
     };
   }
   function saltoTempoForte() {
@@ -8539,11 +8634,8 @@ MuseScore {
     for (var voz = vozInicial; voz <= vozFinal; voz++) {
       if ((melodia && voz != vozCF) || (!melodia && !livreCP && voz == vozCF)) { continue; };
       var novaVoz = [];
-      for (var x=0;x<vozes.length;x++) {
-        if (!vozes[x].ligadura[voz]) {
-            novaVoz.push({ nota: vozes[x].nota[voz], pos: x}) ;
-        };
-      };
+      var trechos = trechosVoz(voz, "ataque"); // notas atacadas, em trechos separados pelos silêncios
+    for (var t=0;t<trechos.length;t++) { novaVoz = trechos[t];
       for (var x=1;x<novaVoz.length;x++) { // percorre acordes
         if (!novaVoz[x].nota || !novaVoz[x-1].nota) { break; };
 
@@ -8561,6 +8653,7 @@ MuseScore {
           criaResultado(verificados, pos2, voz, voz, "salto de tempo forte para tempo fraco", posIni, 1);
         };
       };
+    }; // trechos
     };
   }
   // --------------------- condução de vozes ------------
@@ -8574,6 +8667,7 @@ MuseScore {
     for (var x=1;x<=vozesT.length;x++) { // percorre acordes
         if (x==vozesT.length) { verificou58(); continue ; };
         // if (voz >= vozesT[x].nota.length-1 || i >= vozesT[x].nota.length) { continue ; };
+        if (!soaPar(x) || !soaPar(x-1)) { verificou58(); continue; }; // silêncio em alguma das vozes
         if (vozesT[x].nota && vozesT[x-1].nota) {
           var dir1 = direção(vozesT[x].nota[0] - vozesT[x-1].nota[0]);
           var dir2 = direção(vozesT[x].nota[1] - vozesT[x-1].nota[1]);
@@ -8643,6 +8737,7 @@ MuseScore {
           var vozAtual = i;
           var par4 = 0;
             for (var x=1;x<vozesT.length;x++) { // percorre acordes
+              if (!soaPar(x) || !soaPar(x-1)) { verificou4(); continue; }; // silêncio em alguma das vozes
 
               // if (voz >= vozesT[x].nota.length-1 || i >= vozesT[x].nota.length) { verificou4(); continue; };
 
@@ -8694,6 +8789,7 @@ MuseScore {
           var vozAtual = i;
           var par3 = 0, par6 = 0;
             for (var x=1;x<vozesT.length;x++) { // percorre acordes
+              if (!soaPar(x) || !soaPar(x-1)) { verificou36(); continue; }; // silêncio em alguma das vozes
             if (!vozesT[x].nota) { continue; };
               if (voz >= vozesT[x].nota.length-1 || i >= vozesT[x].nota.length) {
                 if (x==vozesT.length-1) {verificou36();};
@@ -8760,8 +8856,10 @@ MuseScore {
 
   }
   function ocultas() {
+    var kFim = ultimoPar(); // intervalo final do par
 
       for (var x=1;x<vozesT.length;x++) { // percorre acordes
+      if (!soaPar(x) || !soaPar(x-1)) { continue; }; // silêncio em alguma das vozes
 
       for (var voz=0; voz < vozesT[x].nota.length; voz++) { // percorre vozesT
 
@@ -8781,7 +8879,7 @@ MuseScore {
 
             if (Math.abs(intAtual%12) == 7 && intAtual != intAnt && intT1 == 1 && oculta5.checked) {             // testa ocultas
               // testa condições
-              if (!ocultEx.checked || (ocultEx.checked && x != vozesT.length-1)) {
+              if (!ocultEx.checked || (ocultEx.checked && x != kFim)) {
                 if (!ocultSalto.checked || (ocultSalto.checked && Math.abs(vozesT[x-1].nota[0] - vozesT[x].nota[0]) > 2)) {
                   verificados++;
                   criaResultado(verificados, x, voz, i, "5ª oculta", 2, 2);
@@ -8791,7 +8889,7 @@ MuseScore {
 
             if (Math.abs(intAtual%12) == 0 && intAtual != intAnt && intT1 == 0 && oculta8.checked) { // testa ocultas
               // testa consições
-              if (!ocultEx.checked || (ocultEx.checked && x != vozesT.length-1)) {
+              if (!ocultEx.checked || (ocultEx.checked && x != kFim)) {
                 if (!ocultSalto.checked || (ocultSalto.checked && Math.abs(vozesT[x-1].nota[0] - vozesT[x].nota[0]) > 2)) {
                   verificados++;
                   criaResultado(verificados, x, voz, i, "8ª oculta", 2, 2);
@@ -8806,6 +8904,7 @@ MuseScore {
   function consecutivas() {
 
       for (var x=1;x<vozesT.length;x++) { // percorre acordes
+      if (!soaPar(x) || !soaPar(x-1)) { continue; }; // silêncio em alguma das vozes
 
         for (var voz=0; voz < vozesT[x].nota.length; voz++) { // percorre vozesT
 
@@ -8844,10 +8943,13 @@ MuseScore {
       };
   }
   function intermitentes() {
+    var kFim = ultimoPar(); // intervalo final do par
     var separa = parseInt(interExSn.text);
     for (var x=0;x<vozesT.length-2;x++) { // percorre acordes
+      if (!soaPar(x)) { continue; }; // silêncio em alguma das vozes
       var tF = verificaTempoForte(vozesT[x].tempo[0], vozesT[x].formula[0]); // verifica posição métrica
       for (var y=x+2;y<vozesT.length;y++) { // percorre acordes
+        if (!soaPar(y) || !soaPar(y-1)) { break; }; // não atravessa silêncios
         var ac = y - x + 1; // calcula qtd de acordes entre x e y
         var tF2 = verificaTempoForte(vozesT[y].tempo[0], vozesT[y].formula[0]); // verifica posição métrica
         var alc = Math.abs(vozesT[y].nota[0] - vozesT[y-1].nota[0]); // calcula intervalo melódico que alcança a intermitente
@@ -8858,7 +8960,7 @@ MuseScore {
             (!interExTf1.checked || (vozesT[x+1].ligadura[0] || vozesT[x+1].ligadura[1]))) { continue; }; // verifica sincopada
         if (interExTF.checked && tF == "F" && ((vozesT[x].ligadura[0] && vozesT[y].ligadura[0]) ||
                                               (vozesT[x].ligadura[1] && vozesT[y].ligadura[1]))) { continue; }; // verifica exceção de tempo forte
-        if (interExFim.checked && y == vozesT.length-1) { continue; }; // verifica a exceção de cadência final
+        if (interExFim.checked && y == kFim) { continue; }; // verifica a exceção de cadência final
         if (interExS.checked && ac-2 > separa) { continue; }; // verifica qtd de notas que separam
         var notasIguais = true; // verifica a exceção de CF parado
         var notasIguais2 = true;
@@ -8900,10 +9002,13 @@ MuseScore {
     var unissono = parseInt(unissQt.text)
     var uni = 0;
 
-    if (unissIF.checked) { var a1 = 1, a2 = vozesT.length-1; } // exceção início e final
-      else { var a1 = 0, a2 = vozesT.length; } ;
+    var a1 = 0, a2 = vozesT.length;
+    var pM = primeiroMomento(), kIni = primeiroPar(), kFim = ultimoPar();
+    if (kIni >= 0 && vozesT[kIni].idxV !== pM) { kIni = -1; }; // só o 1º momento da composição é início
 
     for (var x=a1;x<a2;x++) { // percorre acordes
+    if (!soaPar(x)) { continue; }; // silêncio em alguma das vozes
+    if (unissIF.checked && (x == kIni || x == kFim)) { continue; }; // exceção início e final
     var pMetric = verificaTempoForte(vozesT[x].tempo[0],vozesT[x].formula[0]);
     if ((!unissTF.checked || pMetric != "f") && (!unissTmF.checked || pMetric != "mF"))  { // exceção tempo fraco e meio forte
       for (var voz=1;voz<vozesT[x].nota.length;voz++) {
@@ -8922,6 +9027,7 @@ MuseScore {
   function cruzamento() {
     var cruza = false;
     for (var x=1;x<vozesT.length;x++) { // percorre acordes
+      if (!soaPar(x)) { cruza = false; continue; }; // silêncio em alguma das vozes
 
       for (var voz=0; voz < vozesT[x].nota.length - 1; voz++) { // percorre vozesT
 
@@ -8937,6 +9043,7 @@ MuseScore {
   }
   function falsaRelação() {
     for (var x=1;x<vozesT.length;x++) { // percorre acordes
+      if (!soaPar(x) || !soaPar(x-1)) { continue; }; // silêncio em alguma das vozes
       for (var voz=0; voz < vozesT[x].nota.length; voz++) { // percorre vozesT
         var int1 = Math.abs(vozesT[x].tonal[voz] - vozesT[x-1].tonal[voz]);
         if (int1 == 7) { continue; };
@@ -8955,6 +9062,7 @@ MuseScore {
   function priorizaContObli() {
     var mC = 0, mO = 0, mS = 0;
     for (var x=1;x<vozesT.length;x++) { // percorre acordes
+      if (!soaPar(x) || !soaPar(x-1)) { continue; }; // silêncio em alguma das vozes
       var movS = vozesT[x].nota[0] - vozesT[x-1].nota[0];
       var movI = vozesT[x].nota[1] - vozesT[x-1].nota[1];
       if ((movS > 0 && movI > 0) || (movS < 0 && movI < 0)) { mS++; } else
@@ -8972,12 +9080,17 @@ MuseScore {
     var mS = 0; var seq = false;
     var qtdMax = parseInt(qtdMovSim.text);
     for (var x=1;x<vozes.length;x++) { // percorre acordes
+      var algumaVoz = false;
+      if (!soa(vozes[x].nota[0]) || !soa(vozes[x-1].nota[0])) { seq = false; } else
       for (var v2=1;v2<vozes[0].nota.length;v2++) { // percorre voz inferior
+        if (!soa(vozes[x].nota[v2]) || !soa(vozes[x-1].nota[v2])) { continue; }; // voz em silêncio
+        algumaVoz = true;
         var movS = vozes[x].nota[0] - vozes[x-1].nota[0];
         var movI = vozes[x].nota[v2] - vozes[x-1].nota[v2];
         if ((movS > 0 && movI > 0) || (movS < 0 && movI < 0)) { seq = true; }
           else { seq = false; break; };
       };
+      if (!algumaVoz) { seq = false; };
       //debugLog("Qtd mov sim:", x, seq, mS, qtdMax)
       if ((!seq || x == vozes.length) && mS > qtdMax) {
         verificados++;
@@ -8992,69 +9105,84 @@ MuseScore {
 
   if (vozes.length<3) { msgErros.text += "Não possui a quantidade mínima de acordes para a verificação de intervalo inicial e final!\n";
                         msgErros.estado=true; return; };
-  texto2tonica(vozes[0].tom);
+  // 1º intervalo: só o 1º momento em que duas ou mais vozes soam juntas (as entradas seguintes não contam);
+  // intervalo final: o último momento em que duas ou mais vozes soam juntas. Em cada um, as vozes que soam são
+  // comparadas com a voz mais grave que soa naquele momento.
+  var xI = primeiroMomento(), xF = ultimoMomento();
+  if (xI < 0 || xF < 0) { return; };
+  texto2tonica(vozes[xI].tom);
   var tonica1 = tonicaPC(tomTonica, tomAcid);
-  texto2tonica(vozes[vozes.length-1].tom);
+  texto2tonica(vozes[xF].tom);
   var tonica2 = tonicaPC(tomTonica, tomAcid);
   var qtdVozes = vozes[0].nota.length;
-  var notaInferior1 = vozes[0].nota[qtdVozes-1];
-  var notaInferior2 = vozes[vozes.length-1].nota[qtdVozes-1];
+  var infI = qtdVozes-1, infF = qtdVozes-1;
+  while (infI > 0 && !soa(vozes[xI].nota[infI])) { infI--; };
+  while (infF > 0 && !soa(vozes[xF].nota[infF])) { infF--; };
+  var notaInferior1 = vozes[xI].nota[infI];
+  var notaInferior2 = vozes[xF].nota[infF];
   for (var x=0;x<qtdVozes-1;x++) {
-    var intI = (Math.abs(vozes[0].nota[x] - notaInferior1)) % 12;
-    var intF = (Math.abs(vozes[vozes.length-1].nota[x] - notaInferior2)) % 12;
+    var intI = (Math.abs(vozes[xI].nota[x] - notaInferior1)) % 12;
+    var intF = (Math.abs(vozes[xF].nota[x] - notaInferior2)) % 12;
     var inicio = false, finale = false;
     //debugLog("teste Intervalo inicial:", x, qtdVozes-1, intI);
     if (intI != 0) { // se inicio não for U ou 8ª
     //debugLog(ex5Ji.checked, ex3i.checked, tonica1, notaInferior1%12);
       if (ex5Ji.checked && (intI == 7 && tonica1 == notaInferior1%12)) { inicio = true; } else // se for 5ª com tonica na voz inferior
       if (ex3i.checked && ((intI == 3 || intI == 4) && tonica1 == notaInferior1%12)) { inicio = true; }; // se for 3ª com tonica na voz inferior
-      if (!inicio && notaInferior1 != 0 && vozes[0].nota[x] != 0) {
+      if (!inicio && x < infI && soa(notaInferior1) && soa(vozes[xI].nota[x])) {
         verificados++;
-        criaResultado(verificados, 0, x, qtdVozes-1, "intervalo inicial", 1, 2); };
+        criaResultado(verificados, xI, x, infI, "intervalo inicial", 1, 2); };
     };
     //debugLog("teste Intervalo final:", x, qtdVozes-1, intF);
     if (intF != 0) { // se final não for U ou 8ª
       if (ex5Jf.checked && (intF == 7 && tonica2 == notaInferior2%12)) { finale = true; } else // se for 5ª com tonica na voz inferior
       if (ex3f.checked && ((intF == 3 || intF == 4) && tonica2 == notaInferior2%12)) { finale = true; }; // se for 3ª com tonica na voz inferior
-      if (!finale && notaInferior2 != 0 && vozes[vozes.length-1].nota[x] != 0) {
+      if (!finale && x < infF && soa(notaInferior2) && soa(vozes[xF].nota[x])) {
         verificados++;
-        criaResultado(verificados, vozes.length-1, x, qtdVozes-1, "intervalo final", 1, 2); };
+        criaResultado(verificados, xF, x, infF, "intervalo final", 1, 2); };
     };
   };
   }
   function alcançarMovContra() {
+  var xF = ultimoMomento(); // intervalo final (ignora pausas no fim)
+  if (xF < 1) { return; };
+  var xA = xF - 1; // posição anterior com outras notas (pula o prolongamento do intervalo final)
+  while (xA > 0 && vozes[xA].nota[0] == vozes[xF].nota[0] && vozes[xA].nota[1] == vozes[xF].nota[1]) { xA--; };
+  if (!soa(vozes[xA].nota[0]) || !soa(vozes[xA].nota[1]) || !soa(vozes[xF].nota[0]) || !soa(vozes[xF].nota[1])) { return; };
 
   if (vozes.length<3) { msgErros.text += "Não possui a quantidade mínima de acordes para a verificação de alcançar intervalo final!\n";
                         msgErros.estado=true; return; };
 
-  var intS = vozes[vozes.length-1].nota[0] - vozes[vozes.length-2].nota[0]
-  var intI = vozes[vozes.length-1].nota[1] - vozes[vozes.length-2].nota[1];
+  var intS = vozes[xF].nota[0] - vozes[xA].nota[0]
+  var intI = vozes[xF].nota[1] - vozes[xA].nota[1];
 
-  var dir1 = direção(vozes[vozes.length-1].nota[0] - vozes[vozes.length-2].nota[0]);
-  var dir2 = direção(vozes[vozes.length-1].nota[1] - vozes[vozes.length-2].nota[1]);
+  var dir1 = direção(vozes[xF].nota[0] - vozes[xA].nota[0]);
+  var dir2 = direção(vozes[xF].nota[1] - vozes[xA].nota[1]);
 
   if (intS > 2 || intI > 2 || intS < -2 || intI < -2 || dir1 == dir2 || dir1 == 0 || dir2 == 0) {
       if ((quartaJi.checked && (intI == 5 || intI == -7)) || (quartaJs.checked && (intS == 5 || intS == -7))) { return; };
       verificados++;
-      criaResultado(verificados, vozes.length-2, 0, 1, "alcança intervalo final", 1, 2);
+      criaResultado(verificados, xA, 0, 1, "alcança intervalo final", 1, 2);
   };
   }
   function sensivelCadencia(){
+    var xF = ultimoMomento(); // cadência final (ignora pausas no fim)
+    if (xF < 1) { return; };
 
-    texto2tonica(vozes[vozes.length-1].tom); // tonalidade da cadência final
+    texto2tonica(vozes[xF].tom); // tonalidade da cadência final
     if (tomModo == "Frígio") { return; };
     if (vozes.length<3) { msgErros.text += "Não possui a quantidade mínima de acordes para a verificação de sensível na cadência final!\n";
                           msgErros.estado=true; return; };
     var tom = tonicaTPC(tomTonica, tomAcid);
     var achou = false;
-    var c = (vozes[vozes.length-1].compasso) - 1; // penúltimo compasso
+    var c = (vozes[xF].compasso) - 1; // penúltimo compasso
     for (var voz=0;voz<vozes[1].nota.length;voz++) { // percorre vozes
-      var x = vozes.length-2;
+      var x = xF-1;
     //debugLog(voz, vozes[x].compasso, c);
-      while (vozes[x].compasso >= c && x >= 0) { // procura sensível no penúltimo compasso
-        var intM = Math.abs(vozes[vozes.length-1].nota[voz] - vozes[x].nota[voz]); // intervalo melódico na nota final para a nota X
-    //debugLog(voz, sensCadR.checked, vozes[vozes.length-1].tonal[voz], tom, intM, vozes[x].tonal[voz]);
-        if ((!sensCadR.checked || (vozes[vozes.length-1].tonal[voz] == tom && intM == 1)) && // resolve sensível?
+      while (x >= 0 && vozes[x].compasso >= c) { // procura sensível no penúltimo compasso
+        var intM = Math.abs(vozes[xF].nota[voz] - vozes[x].nota[voz]); // intervalo melódico na nota final para a nota X
+    //debugLog(voz, sensCadR.checked, vozes[xF].tonal[voz], tom, intM, vozes[x].tonal[voz]);
+        if ((!sensCadR.checked || (vozes[xF].tonal[voz] == tom && intM == 1)) && // resolve sensível?
               vozes[x].tonal[voz] == tom+5) { achou = true; break; }; // achou a sensível?
         x--;
       };
@@ -9062,14 +9190,15 @@ MuseScore {
     };
     if (!achou) {
       verificados++;
-      var n = (vozes.length - x) - 1;
-      criaResultado(verificados, vozes.length-1, 0, 1, "cadência final sem a sensível", n, "null");
+      var n = (xF - x);
+      criaResultado(verificados, xF, 0, 1, "cadência final sem a sensível", n, "null");
     };
   }
   function consonancias() {
 
     var cP = 0, cI = 0;
     for (var x=0;x<vozesT.length;x++) { // percorre acordes
+    if (!soaPar(x)) { continue; }; // silêncio em alguma das vozes
     var vIN = Math.abs(vozesT[x].nota[0] - vozesT[x].nota[1]);
     if (vozesT[x].nota[0] >= vozesT[x].nota[1]) {
     var vIT = vozesT[x].tonal[0] - vozesT[x].tonal[1]; } else { var vIT = vozesT[x].tonal[1] - vozesT[x].tonal[0]; };
@@ -9101,7 +9230,7 @@ MuseScore {
     for (var voz=1;voz<vozes[1].nota.length;voz++) { // percorre vozes
       var int1, conta = 0;
       for (var x=0;x<vozes.length;x++) { //percorre acordes
-        if (!vozes[x].nota[voz] || !vozes[x].nota[voz-1] || vozes[x].nota[voz] == 0 || vozes[x].nota[voz-1] == 0) { continue;};
+        if (!soa(vozes[x].nota[voz]) || !soa(vozes[x].nota[voz-1])) { testaResultado(x-1,voz); conta = 0; continue;}; // silêncio
         int1 = Math.abs(vozes[x].nota[voz-1] - vozes[x].nota[voz]);
         //debugLog("espaçamento:", voz-1, voz, int1, intT)
         if (int1 > intT) {
@@ -9142,6 +9271,7 @@ MuseScore {
         if (!acorde) { //debugLog(x,") var acorde = indefinido!!");
                       continue; };
         //debugLog(`===========----------------=========== ${acorde}, ${nota}`);
+        if (!soa(vozes[x].nota[voz])) { continue; }; // voz em silêncio
         var pertence = sePertence(acorde, nota);
         var mudaAcorde = true;
         if (acordeAnterior && acorde.toString() == acordeAnterior.toString()) { mudaAcorde = false; };
@@ -9253,7 +9383,7 @@ MuseScore {
       if (j == 0) { cifraAnterior = cifraAtual; jAnterior = j; };
       for (var voz = vozInicial; voz <= vozFinal; voz++) {
         if (cifraAtual == cifraAnterior) {
-          conjNotas.push(vozes[j].tonal[voz]);
+          if (soa(vozes[j].nota[voz])) { conjNotas.push(vozes[j].tonal[voz]); };
         } else { //debugLog(cifraAnterior);
           if (!cifraAnterior) { return; };
           var acorde = cifra2notas(cifraAnterior, jAnterior);
@@ -9273,7 +9403,7 @@ MuseScore {
             criaResultado(verificados, j-1, 0, 1, msg, ac, vozFinal+1);
           };
           jAnterior = j; cifraAnterior = cifraAtual;
-          conjNotas = []; conjNotas.push(vozes[j].tonal[voz]);
+          conjNotas = []; if (soa(vozes[j].nota[voz])) { conjNotas.push(vozes[j].tonal[voz]); };
         };
       };
   };
